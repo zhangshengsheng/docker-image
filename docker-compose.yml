@@ -1,76 +1,13 @@
-# Docker Image Transfer 部署编排
-#
-# 使用方式：
-#   1. cp .env.example .env 并修改（至少改 AUTH_PASSWORD、UPLOAD_URL、UPLOAD_TOKEN）
-#   2. docker compose up -d           # 拉取 GHCR 上由 GitHub Actions 构建的镜像并启动
-#   3. docker compose logs -f
-#   4. 浏览器访问 http://服务器IP:${APP_PORT:-8000}/
-#
-# 如需在服务器上从源码构建（不走 GHCR）：
-#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
-
-name: docker-image-transfer
-
 services:
   docker-image-transfer:
-    image: ghcr.io/zhangshengsheng/docker-image:${IMAGE_TAG:-latest}
+    image: ghcr.io/zhangshengsheng/docker-image:latest
     container_name: docker-image-transfer
     restart: unless-stopped
-
     ports:
-      # 只暴露到本机可改为 "127.0.0.1:${APP_PORT:-8000}:8000"，由 Nginx 反代
-      - "${APP_PORT:-8000}:8000"
-
+      - "8000:8000"
     env_file:
       - .env
-
-    environment:
-      # 其余配置全部来自 .env；DATA_DIR 默认 /data，需与下方卷挂载路径一致
-      TZ: Asia/Shanghai
-
     volumes:
-      # 命名卷保存 SQLite 数据库、任务临时文件与 TAR 包（30 天自动清理）
-      # 容器以 uid 10001 运行，用命名卷可继承镜像内 /data 的属主，避免权限问题。
-      # 若坚持用宿主机目录，请改为 ./data:/data 并先执行：mkdir -p data && sudo chown -R 10001:10001 data
-      - dit-data:/data
-      # 私有仓库只读凭据：设置 REGISTRY_AUTHFILE=/run/secrets/registry-authfile 后取消注释
-      # - ./auth.json:/run/secrets/registry-authfile:ro
-
-    # ---- 安全加固 ----
-    # 应用只写 /data（卷）和 /tmp（tmpfs），根文件系统可只读
-    read_only: true
-    tmpfs:
-      - /tmp:size=64m,mode=1777
+      - /volume1/docker/docker-image-transfer/data:/data
     security_opt:
       - no-new-privileges:true
-    cap_drop:
-      - ALL
-
-    # ---- 资源限制 ----
-    # 下载/压缩大镜像主要吃磁盘与网络，内存 2G / 2 核足够
-    mem_limit: 2g
-    cpus: 2.0
-
-    # 优雅停止：等待正在执行的任务收尾
-    stop_grace_period: 30s
-
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).status == 200 else 1)"
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-
-volumes:
-  dit-data:
-    name: dit-data
