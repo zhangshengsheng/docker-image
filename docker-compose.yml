@@ -5,8 +5,16 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
-    env_file:
-      - .env
+    environment:
+      TZ: Asia/Shanghai
+      # login credentials
+      AUTH_USERNAME: admin
+      AUTH_PASSWORD: "wnXPOo4AE3TxoKnW"
+      # upload target, replace with the real endpoint and token
+      UPLOAD_URL: "https://upload.example.com/api/upload"
+      UPLOAD_TOKEN: "change-me"
+      # optional: session signing key (openssl rand -hex 32)
+      # SESSION_SECRET: ""
     volumes:
       - "/volume1/镜像:/data"
     security_opt:

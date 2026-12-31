@@ -63,17 +63,16 @@
 
 ## 快速开始
 
-```bash
-cp .env.example .env
-# 编辑 .env：至少修改 AUTH_PASSWORD、UPLOAD_URL、UPLOAD_TOKEN
-vi .env
+配置直接写在 `docker-compose.yml` 的 `environment:` 中（登录账号密码、上传地址与密钥）：
 
+```bash
 docker compose up -d        # 拉取 GHCR 上 CI 构建的镜像并启动
 docker compose logs -f
 ```
 
-> 数据目录在 `docker-compose.yml` 中挂载为 `/volume1/docker/docker-image-transfer/data:/data`（群晖路径，其他环境请改成本机路径）。
-> 容器以 uid `10001` 运行，首次部署需确保该目录可写：`sudo mkdir -p /volume1/docker/docker-image-transfer/data && sudo chown -R 10001:10001 /volume1/docker/docker-image-transfer/data`。
+> 数据目录在 `docker-compose.yml` 中挂载为 `/volume1/镜像:/data`（群晖路径，其他环境请改成本机路径）。
+> 容器以 uid `10001` 运行，首次部署需确保该目录可写：`sudo chown -R 10001:10001 /volume1/镜像`。
+> 如需使用完整配置项，可改用 `.env`：把 `docker-compose.yml` 里的 `environment:` 换成 `env_file: [.env]`，再 `cp .env.example .env` 编辑。
 > 更新版本：`docker compose pull && docker compose up -d`。
 
 访问：
