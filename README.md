@@ -55,7 +55,8 @@
 │       ├── login.html       # 登录页（验证码 / 锁定倒计时）
 │       └── index.html       # 任务控制台
 ├── Dockerfile
-├── docker-compose.yml
+├── docker-compose.yml        # 生产部署（拉取 GHCR 镜像）
+├── docker-compose.build.yml  # 可选：从源码构建
 ├── .env.example
 ├── requirements.txt
 └── .github/workflows/docker-build.yml
@@ -68,9 +69,20 @@ cp .env.example .env
 # 编辑 .env：至少修改 AUTH_PASSWORD、UPLOAD_URL、UPLOAD_TOKEN
 vi .env
 
-docker compose up -d --build
+docker compose up -d        # 默认拉取 GHCR 上 CI 构建的镜像并启动
 docker compose logs -f
 ```
+
+> 如需在服务器上从源码构建（不拉取 GHCR 镜像）：
+> `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`
+
+`docker-compose.yml` 要点：
+
+- 数据保存在命名卷 `dit-data`（`/data`），升级/重建容器不丢任务与 TAR 包；容器以 uid `10001` 运行，命名卷可继承正确属主，避免宿主机目录权限问题
+- 根文件系统只读 + `/tmp` tmpfs + `cap_drop: ALL` + `no-new-privileges`
+- 资源限制 `2G / 2 核`，`json-file` 日志轮转（单文件 10MB × 3），健康检查调用 `/api/v1/health`
+- 端口与镜像标签由 `.env` 中的 `APP_PORT`、`IMAGE_TAG` 控制；更新版本：`docker compose pull && docker compose up -d`
+- 私有仓库凭据：把 `auth.json` 放到 compose 同目录，启用文件里的只读挂载，并在 `.env` 设置 `REGISTRY_AUTHFILE=/run/secrets/registry-authfile`
 
 访问：
 
@@ -96,7 +108,7 @@ docker run -d --name docker-image-transfer \
   --restart unless-stopped \
   -p 8000:8000 \
   --env-file .env \
-  -v "$(pwd)/data:/data" \
+  -v dit-data:/data \
   --memory 2g --cpus 2 \
   --security-opt no-new-privileges:true \
   ghcr.io/zhangshengsheng/docker-image:latest

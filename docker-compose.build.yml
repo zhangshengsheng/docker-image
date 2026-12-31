@@ -1,0 +1,8 @@
+# 可选覆盖文件：在服务器上从源码构建镜像（不走 GHCR）
+# 用法：docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  docker-image-transfer:
+    image: docker-image-transfer:local
+    build:
+      context: .
+      dockerfile: Dockerfile
