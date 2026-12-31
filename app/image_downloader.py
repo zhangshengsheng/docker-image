@@ -8,6 +8,7 @@ from app.config import settings
 from app.errors import JobCancelled
 
 SKOPEO = "skopeo"
+DOCKER = "docker"
 
 
 def normalize_image(image: str) -> str:
@@ -165,12 +166,13 @@ async def estimate_download_size(image_ref: str, multi_arch: bool) -> int | None
 # 子进程执行
 # ---------------------------------------------------------------------------
 
-async def _run_skopeo(
+async def _run_process(
     command: list[str],
     timeout: int,
     cancel_event: asyncio.Event | None,
     env: dict | None = None,
-) -> tuple[int, str]:
+) -> tuple[int, str, str]:
+    """执行子进程，支持超时与取消，返回 (returncode, stdout, stderr)。"""
     try:
         process = await asyncio.create_subprocess_exec(
             *command,
@@ -179,7 +181,9 @@ async def _run_skopeo(
             env=env,
         )
     except FileNotFoundError as exc:
-        raise RuntimeError("未找到 skopeo 命令，请确认运行环境已安装 skopeo") from exc
+        if command[0] == SKOPEO:
+            raise RuntimeError("未找到 skopeo 命令，请确认运行环境已安装 skopeo") from exc
+        raise RuntimeError(f"未找到命令 {command[0]}，请确认运行环境已安装") from exc
 
     comm_task = asyncio.create_task(process.communicate())
     wait_set = {comm_task}
@@ -207,13 +211,27 @@ async def _run_skopeo(
             comm_task.cancel()
             raise RuntimeError("镜像下载超时")
 
-        _, stderr = comm_task.result()
-        return process.returncode or 0, stderr.decode(errors="replace")
+        stdout, stderr = comm_task.result()
+        return (
+            process.returncode or 0,
+            stdout.decode("utf-8", errors="replace"),
+            stderr.decode("utf-8", errors="replace"),
+        )
     finally:
         if cancel_task is not None:
             cancel_task.cancel()
         if not comm_task.done():
             comm_task.cancel()
+
+
+async def _run_skopeo(
+    command: list[str],
+    timeout: int,
+    cancel_event: asyncio.Event | None,
+    env: dict | None = None,
+) -> tuple[int, str]:
+    rc, _stdout, stderr = await _run_process(command, timeout, cancel_event, env)
+    return rc, stderr
 
 
 def _is_multi_arch_unsupported(stderr: str) -> bool:
@@ -306,6 +324,106 @@ async def _copy(
         await asyncio.gather(estimate_task, watch_task, return_exceptions=True)
 
 
+# ---------------------------------------------------------------------------
+# 宿主机 Docker 模式：docker pull + docker save（挂载 /var/run/docker.sock）
+# ---------------------------------------------------------------------------
+
+async def _docker_inspect(
+    image_ref: str, cancel_event: asyncio.Event | None
+) -> tuple[str | None, int | None]:
+    """返回 (镜像 ID, 解压后大小)。失败返回 (None, None)。"""
+    command = [DOCKER, "image", "inspect", "--format", "{{.Id}} {{.Size}}", image_ref]
+    try:
+        rc, stdout, _stderr = await _run_process(command, 30, cancel_event)
+    except RuntimeError:
+        return None, None
+    if rc != 0:
+        return None, None
+    parts = stdout.strip().split()
+    if len(parts) != 2:
+        return None, None
+    try:
+        return parts[0], int(parts[1])
+    except ValueError:
+        return None, None
+
+
+async def _watch_file_progress(
+    path: str,
+    total: int | None,
+    stop_event: asyncio.Event,
+    on_progress: Callable[[int, int | None], None],
+):
+    while not stop_event.is_set():
+        try:
+            if os.path.isfile(path):
+                on_progress(os.path.getsize(path), total)
+        except OSError:
+            pass
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=0.5)
+        except asyncio.TimeoutError:
+            pass
+
+
+async def _download_with_host_docker(
+    image_ref: str,
+    output_file: str,
+    cancel_event: asyncio.Event | None,
+    on_progress: Callable[[int, int | None], None] | None,
+) -> str:
+    try:
+        os.remove(output_file)
+    except OSError:
+        pass
+    if cancel_event is not None and cancel_event.is_set():
+        raise JobCancelled("任务已取消")
+
+    timeout = max(1, settings.download_timeout)
+
+    # 1) 拉取到宿主机 Docker（复用宿主机 docker login 凭据与镜像存储）
+    rc, _stdout, stderr = await _run_process(
+        [DOCKER, "pull", image_ref], timeout, cancel_event
+    )
+    if rc != 0:
+        raise RuntimeError("Docker 拉取镜像失败: " + stderr.strip()[-5000:])
+    if cancel_event is not None and cancel_event.is_set():
+        raise JobCancelled("任务已取消")
+
+    image_id, size = await _docker_inspect(image_ref, cancel_event)
+    target = image_id or image_ref
+
+    if on_progress is not None:
+        on_progress(0, size)
+
+    # 2) 导出为 docker-archive tar，按输出文件增长汇报进度
+    stop_event = asyncio.Event()
+    watcher = None
+    if on_progress is not None:
+        watcher = asyncio.create_task(
+            _watch_file_progress(output_file, size, stop_event, on_progress)
+        )
+    try:
+        rc, _stdout, stderr = await _run_process(
+            [DOCKER, "save", "-o", output_file, target], timeout, cancel_event
+        )
+    finally:
+        stop_event.set()
+        if watcher is not None:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+
+    if rc != 0:
+        raise RuntimeError("Docker 导出镜像失败: " + stderr.strip()[-5000:])
+    if not os.path.isfile(output_file) or os.path.getsize(output_file) == 0:
+        raise RuntimeError("镜像归档文件未生成")
+
+    if on_progress is not None:
+        size_now = os.path.getsize(output_file)
+        on_progress(size_now, size or size_now)
+    return output_file
+
+
 async def download_image(
     image: str,
     output_file: str,
@@ -314,6 +432,12 @@ async def download_image(
 ) -> str:
     image_ref = normalize_image(image)
     work_dir = os.path.dirname(os.path.abspath(output_file))
+
+    # 挂载宿主机 Docker socket 时，直接使用宿主机 Docker 拉取并导出镜像
+    if settings.use_host_docker:
+        return await _download_with_host_docker(
+            image_ref, output_file, cancel_event, on_progress
+        )
 
     use_all = settings.multi_arch
     if use_all:

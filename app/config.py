@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     image_cleanup_interval_days: int = 180
 
     # ---- 镜像来源与限制 ----
+    # 为 true 时改用宿主机 Docker（挂载 /var/run/docker.sock）执行 docker pull/save，
+    # 此时多架构相关配置不生效，拉取的是宿主机架构镜像
+    use_host_docker: bool = False
     allowed_registries: str = "docker.io,ghcr.io,quay.io"
     registry_authfile: str = ""
     multi_arch: bool = True

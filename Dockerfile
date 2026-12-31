@@ -9,8 +9,23 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         skopeo \
         ca-certificates \
-        gzip && \
+        gzip \
+        curl && \
     rm -rf /var/lib/apt/lists/*
+
+# 静态 Docker CLI：挂载宿主机 /var/run/docker.sock 时可调用宿主机 Docker
+ARG DOCKER_CLI_VERSION=27.3.1
+RUN set -eux; \
+    case "$(dpkg --print-architecture)" in \
+        amd64) DOCKER_ARCH=x86_64 ;; \
+        arm64) DOCKER_ARCH=aarch64 ;; \
+        *) echo "unsupported arch"; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://download.docker.com/linux/static/stable/${DOCKER_ARCH}/docker-${DOCKER_CLI_VERSION}.tgz" -o /tmp/docker.tgz; \
+    tar -xzf /tmp/docker.tgz -C /tmp --strip-components=1 docker/docker; \
+    install -m 0755 /tmp/docker /usr/local/bin/docker; \
+    rm -f /tmp/docker.tgz /tmp/docker; \
+    docker --version
 
 WORKDIR /app
 

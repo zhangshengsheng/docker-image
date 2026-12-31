@@ -71,7 +71,7 @@ docker compose logs -f
 ```
 
 > 数据目录在 `docker-compose.yml` 中挂载为 `/volume1/镜像:/data`（群晖路径，其他环境请改成本机路径）。
-> 容器以 uid `10001` 运行，首次部署需确保该目录可写：`sudo chown -R 10001:10001 /volume1/镜像`。
+> 当前 compose 已挂载 `/var/run/docker.sock` 并设置 `USE_HOST_DOCKER=true`、`user: "0:0"`：任务通过宿主机 Docker 拉取并导出镜像，因此无需给 `/data` 单独 chown，也会复用宿主机上 `docker login` 过的私有仓库凭据（如需宿主机 root 的登录配置，可启用 `/root/.docker:/root/.docker:ro` 挂载）。
 > 如需使用完整配置项，可改用 `.env`：把 `docker-compose.yml` 里的 `environment:` 换成 `env_file: [.env]`，再 `cp .env.example .env` 编辑。
 > 更新版本：`docker compose pull && docker compose up -d`。
 
@@ -116,6 +116,7 @@ docker run -d --name docker-image-transfer \
 | `MAX_CONCURRENT` | `2` | 最大并发任务数 |
 | `DOWNLOAD_TIMEOUT` | `7200` | 单任务下载超时（秒） |
 | `UPLOAD_TIMEOUT` | `7200` | 单任务上传超时（秒） |
+| `USE_HOST_DOCKER` | `false` | `true` 时挂载宿主机 `/var/run/docker.sock`，改用宿主机 Docker 执行 `docker pull` + `docker save`（复用宿主机 `docker login` 凭据；此时多架构配置不生效，只拉取宿主机架构，容器需以 root 运行） |
 | `ALLOWED_REGISTRIES` | `docker.io,ghcr.io,quay.io` | Registry 白名单（逗号分隔） |
 | `REGISTRY_AUTHFILE` | 空 | 私有仓库 Skopeo authfile 路径（只读挂载） |
 | `MULTI_ARCH` | `true` | 是否复制多平台镜像索引 |

@@ -75,7 +75,11 @@ class StageProgress:
             )
         else:
             percent = int(self.base)
-            text = f"{self.label} · 已接收 {fmt_bytes(current)}"
+            text = (
+                f"{self.label}"
+                if current == 0
+                else f"{self.label} · 已接收 {fmt_bytes(current)}"
+            )
 
         try:
             update_job(

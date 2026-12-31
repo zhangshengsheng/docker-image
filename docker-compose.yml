@@ -7,6 +7,8 @@ services:
       - "8000:8000"
     environment:
       TZ: Asia/Shanghai
+      # use host docker: docker pull + docker save via /var/run/docker.sock
+      USE_HOST_DOCKER: "true"
       # login credentials
       AUTH_USERNAME: admin
       AUTH_PASSWORD: "wnXPOo4AE3TxoKnW"
@@ -15,7 +17,12 @@ services:
       UPLOAD_TOKEN: "change-me"
       # optional: session signing key (openssl rand -hex 32)
       # SESSION_SECRET: ""
+    # socket access needs root inside the container
+    user: "0:0"
     volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # optional: reuse host docker login credentials for private registries
+      # - /root/.docker:/root/.docker:ro
       - "/volume1/镜像:/data"
     security_opt:
       - no-new-privileges:true
