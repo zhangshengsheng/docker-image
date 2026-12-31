@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · Docker Image Transfer</title>
+<style>
+  :root {
+    --bg-1: #eef2ff;
+    --bg-2: #f8fafc;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #4f46e5;
+    --primary-dark: #4338ca;
+    --danger: #dc2626;
+    --danger-bg: #fef2f2;
+    --warn: #b45309;
+    --warn-bg: #fffbeb;
+    --shadow: 0 20px 45px -12px rgba(15, 23, 42, .18), 0 4px 12px -4px rgba(15, 23, 42, .08);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(900px 500px at 10% 0%, #dbeafe 0%, transparent 60%),
+      radial-gradient(800px 500px at 100% 100%, #e0e7ff 0%, transparent 55%),
+      var(--bg-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .wrap { width: 100%; max-width: 420px; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; justify-content: center; }
+  .logo {
+    width: 44px; height: 44px; border-radius: 12px; flex: none;
+    background: linear-gradient(135deg, #6366f1, #2563eb);
+    display: grid; place-items: center; color: #fff;
+    box-shadow: 0 8px 18px -6px rgba(79, 70, 229, .55);
+  }
+  .logo svg { width: 24px; height: 24px; }
+  .brand h1 { font-size: 19px; margin: 0; letter-spacing: -.2px; }
+  .brand p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+  .card {
+    background: var(--card);
+    border: 1px solid rgba(226, 232, 240, .9);
+    border-radius: 18px;
+    padding: 30px 28px 26px;
+    box-shadow: var(--shadow);
+  }
+  .card h2 { margin: 0 0 4px; font-size: 20px; }
+  .card .sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 7px; color: #334155; }
+  .input {
+    width: 100%; height: 44px; padding: 0 13px;
+    border: 1px solid var(--border); border-radius: 10px;
+    font-size: 14.5px; color: var(--text); background: #fff;
+    outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  .input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70, 229, .14); }
+  .captcha-row { display: flex; gap: 10px; align-items: stretch; }
+  .captcha-row .input { flex: 1; min-width: 0; letter-spacing: 3px; text-transform: uppercase; }
+  .captcha-box {
+    width: 132px; height: 44px; border-radius: 10px; border: 1px solid var(--border);
+    overflow: hidden; cursor: pointer; flex: none; background: #f1f5f9;
+    display: grid; place-items: center;
+  }
+  .captcha-box img { width: 100%; height: 100%; display: block; object-fit: cover; }
+  .captcha-hint { font-size: 12px; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; }
+  .link-btn { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font-size: 12px; }
+  .link-btn:hover { text-decoration: underline; }
+  .btn {
+    width: 100%; height: 46px; margin-top: 6px;
+    border: 0; border-radius: 10px; cursor: pointer;
+    font-size: 15px; font-weight: 600; color: #fff;
+    background: linear-gradient(135deg, #6366f1, #4f46e5);
+    box-shadow: 0 10px 20px -10px rgba(79, 70, 229, .8);
+    transition: transform .08s, filter .15s;
+  }
+  .btn:hover { filter: brightness(1.05); }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .65; cursor: not-allowed; box-shadow: none; }
+  .alert {
+    display: none; padding: 11px 13px; border-radius: 10px;
+    font-size: 13px; line-height: 1.55; margin-bottom: 16px;
+  }
+  .alert.show { display: block; }
+  .alert.error { background: var(--danger-bg); color: var(--danger); border: 1px solid #fecaca; }
+  .alert.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid #fde68a; }
+  .alert.ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .lock-panel { display: none; text-align: center; padding: 6px 0 4px; }
+  .lock-panel.show { display: block; }
+  .lock-icon {
+    width: 54px; height: 54px; margin: 0 auto 14px; border-radius: 50%;
+    background: var(--danger-bg); color: var(--danger); display: grid; place-items: center;
+    border: 1px solid #fecaca;
+  }
+  .lock-icon svg { width: 26px; height: 26px; }
+  .lock-title { font-size: 16px; font-weight: 700; margin: 0 0 6px; }
+  .lock-desc { font-size: 13px; color: var(--muted); margin: 0 0 16px; line-height: 1.6; }
+  .lock-timer {
+    font-family: Consolas, Menlo, monospace; font-size: 30px; font-weight: 700;
+    color: var(--danger); letter-spacing: 1px; margin-bottom: 4px;
+  }
+  .lock-note { font-size: 12px; color: var(--muted); }
+  .rules {
+    margin-top: 20px; padding: 14px 16px; border-radius: 12px;
+    background: #f8fafc; border: 1px solid var(--border);
+    font-size: 12.5px; color: var(--muted); line-height: 1.8;
+  }
+  .rules b { color: #475569; font-weight: 600; }
+  .footer { text-align: center; margin-top: 18px; font-size: 12px; color: #94a3b8; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 9h16v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9Z"/>
+        <path d="M7 9V7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"/>
+        <path d="M9 14h6"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Docker Image Transfer</h1>
+      <p>镜像下载 · 打包 · 上传服务</p>
+    </div>
+  </div>
+
+  <section class="card">
+    <div id="loginView">
+      <h2>登录控制台</h2>
+      <p class="sub">请使用管理员账号登录后管理镜像搬运任务</p>
+
+      <div id="alert" class="alert" role="alert"></div>
+
+      <form id="loginForm" autocomplete="off" novalidate>
+        <div class="field">
+          <label for="username">用户名</label>
+          <input class="input" id="username" name="username" type="text" placeholder="请输入用户名" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <input class="input" id="password" name="password" type="password" placeholder="请输入密码" autocomplete="current-password" required>
+        </div>
+
+        <div class="field" id="captchaField" hidden>
+          <label for="captchaCode">验证码</label>
+          <div class="captcha-row">
+            <input class="input" id="captchaCode" name="captchaCode" type="text" placeholder="请输入右侧字符" maxlength="8" autocomplete="off">
+            <div class="captcha-box" id="captchaBox" title="点击刷新验证码">
+              <img id="captchaImg" alt="验证码" width="132" height="44">
+            </div>
+          </div>
+          <div class="captcha-hint">
+            <span>看不清？点击图片换一张</span>
+            <button class="link-btn" type="button" id="refreshCaptcha">刷新验证码</button>
+          </div>
+        </div>
+
+        <button class="btn" type="submit" id="submitBtn">登 录</button>
+      </form>
+
+      <div class="rules">
+        <b>安全提示：</b>连续失败 3 次将锁定当前 IP 地址 24 小时；第 1 次失败后，后续每次登录都需要输入图形验证码。
+      </div>
+    </div>
+
+    <div id="lockView" class="lock-panel">
+      <div class="lock-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="11" width="16" height="10" rx="2"/>
+          <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+        </svg>
+      </div>
+      <p class="lock-title">当前 IP 已被锁定</p>
+      <p class="lock-desc">登录失败次数达到上限，为保护服务安全已暂时禁止该 IP 登录。</p>
+      <div class="lock-timer" id="lockTimer">--:--:--</div>
+      <div class="lock-note">解锁倒计时，到期后自动恢复登录</div>
+    </div>
+  </section>
+
+  <div class="footer">Docker Image Transfer · 仅限授权用户访问</div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var state = { captchaRequired: false, locked: false, captchaId: "", lockRemain: 0, lockTimer: null };
+  var $ = function (id) { return document.getElementById(id); };
+  var alertBox = $("alert");
+  var loginView = $("loginView");
+  var lockView = $("lockView");
+  var loginForm = $("loginForm");
+  var submitBtn = $("submitBtn");
+  var captchaField = $("captchaField");
+  var captchaImg = $("captchaImg");
+
+  function showAlert(msg, type) {
+    alertBox.className = "alert show " + (type || "error");
+    alertBox.textContent = msg;
+  }
+  function hideAlert() { alertBox.className = "alert"; }
+
+  async function api(path, options) {
+    var opts = Object.assign({ method: "GET", credentials: "same-origin", headers: {} }, options || {});
+    if (opts.body && typeof opts.body !== "string") {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(opts.body);
+    }
+    var res = await fetch(path, opts);
+    var data = null;
+    try { data = await res.json(); } catch (e) { /* ignore */ }
+    return { status: res.status, data: data, ok: res.ok };
+  }
+
+  function detailOf(data, fallback) {
+    if (data && data.detail) {
+      if (typeof data.detail === "string") return { message: data.detail };
+      if (typeof data.detail === "object") return data.detail;
+    }
+    return { message: fallback };
+  }
+
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+
+  function formatRemain(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    var h = Math.floor(sec / 3600);
+    var m = Math.floor((sec % 3600) / 60);
+    var s = sec % 60;
+    return pad(h) + ":" + pad(m) + ":" + pad(s);
+  }
+
+  function startLockCountdown(seconds) {
+    stopLockCountdown();
+    state.locked = true;
+    loginView.style.display = "none";
+    lockView.classList.add("show");
+    state.lockRemain = seconds;
+    $("lockTimer").textContent = formatRemain(state.lockRemain);
+    state.lockTimer = setInterval(function () {
+      state.lockRemain -= 1;
+      if (state.lockRemain <= 0) {
+        stopLockCountdown();
+        lockView.classList.remove("show");
+        loginView.style.display = "";
+        state.locked = false;
+        hideAlert();
+        showAlert("锁定已解除，请重新登录。", "ok");
+        refreshStatus();
+        return;
+      }
+      $("lockTimer").textContent = formatRemain(state.lockRemain);
+    }, 1000);
+  }
+
+  function stopLockCountdown() {
+    if (state.lockTimer) { clearInterval(state.lockTimer); state.lockTimer = null; }
+  }
+
+  async function loadCaptcha() {
+    var r = await api("/api/v1/auth/captcha");
+    if (r.ok && r.data && r.data.image) {
+      captchaImg.src = r.data.image;
+      state.captchaId = r.data.captcha_id;
+      state.captchaRequired = true;
+      captchaField.hidden = false;
+      $("captchaCode").value = "";
+    } else {
+      var d = detailOf(r.data, "验证码加载失败");
+      if (r.status === 423) {
+        startLockCountdown(d.lock_seconds || 60);
+      } else {
+        showAlert(d.message || "验证码加载失败，请刷新页面重试");
+      }
+    }
+  }
+
+  function captureRequired(required) {
+    state.captchaRequired = !!required;
+    captchaField.hidden = !state.captchaRequired;
+    if (state.captchaRequired) loadCaptcha();
+  }
+
+  async function refreshStatus() {
+    try {
+      var r = await api("/api/v1/auth/status");
+      var s = r.data || {};
+      if (s.authenticated) { window.location.replace("/"); return; }
+      if (s.locked) {
+        startLockCountdown(s.lock_seconds || 1);
+        return;
+      }
+      lockView.classList.remove("show");
+      loginView.style.display = "";
+      state.locked = false;
+      if (s.captcha_required) {
+        captureRequired(true);
+        if (s.failed_count) {
+          showAlert("已连续失败 " + s.failed_count + " 次，还可尝试 " + s.remaining_attempts + " 次。继续失败将锁定 IP " + s.lock_hours + " 小时。", "warn");
+        }
+      } else {
+        captureRequired(false);
+      }
+    } catch (e) {
+      showAlert("无法连接服务器，请检查网络后重试。");
+    }
+  }
+
+  async function doLogin(evt) {
+    evt.preventDefault();
+    hideAlert();
+
+    var username = $("username").value.trim();
+    var password = $("password").value;
+    var captchaCode = $("captchaCode").value.trim();
+
+    if (!username) { showAlert("请输入用户名"); $("username").focus(); return; }
+    if (!password) { showAlert("请输入密码"); $("password").focus(); return; }
+    if (state.captchaRequired && !captchaCode) { showAlert("请输入验证码"); $("captchaCode").focus(); return; }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = "登录中…";
+
+    try {
+      var r = await api("/api/v1/auth/login", {
+        method: "POST",
+        body: {
+          username: username,
+          password: password,
+          captcha_id: state.captchaRequired ? state.captchaId : "",
+          captcha_code: state.captchaRequired ? captchaCode : ""
+        }
+      });
+
+      if (r.ok) {
+        submitBtn.textContent = "登录成功，正在跳转…";
+        showAlert("登录成功，正在进入控制台…", "ok");
+        window.location.replace("/");
+        return;
+      }
+
+      var d = detailOf(r.data, "登录失败，请重试");
+      if (r.status === 423 || d.code === "IP_LOCKED") {
+        if (d.lock_seconds) {
+          startLockCountdown(d.lock_seconds);
+        } else {
+          await refreshStatus();
+        }
+      } else {
+        showAlert(d.message || "登录失败，请重试");
+        $("captchaCode").value = "";
+        captureRequired(true);
+      }
+    } catch (e) {
+      showAlert("请求失败，请检查网络连接后重试。");
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "登 录";
+    }
+  }
+
+  loginForm.addEventListener("submit", doLogin);
+  $("captchaBox").addEventListener("click", loadCaptcha);
+  $("refreshCaptcha").addEventListener("click", loadCaptcha);
+
+  refreshStatus();
+})();
+</script>
+</body>
+</html>

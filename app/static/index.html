@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docker Image Transfer 控制台</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #4f46e5;
+    --primary-dark: #4338ca;
+    --green: #059669;
+    --red: #dc2626;
+    --amber: #d97706;
+    --blue: #2563eb;
+    --shadow: 0 1px 3px rgba(15, 23, 42, .06), 0 8px 24px -18px rgba(15, 23, 42, .25);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(900px 380px at 0% 0%, #e0e7ff 0%, transparent 60%),
+      var(--bg);
+    min-height: 100vh;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(255, 255, 255, .86);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 1240px; margin: 0 auto; padding: 12px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 10px; flex: none;
+    background: linear-gradient(135deg, #6366f1, #2563eb);
+    display: grid; place-items: center; color: #fff;
+    box-shadow: 0 8px 16px -8px rgba(79, 70, 229, .7);
+  }
+  .logo svg { width: 21px; height: 21px; }
+  .brand h1 { margin: 0; font-size: 16.5px; letter-spacing: -.2px; white-space: nowrap; }
+  .brand span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .user-area { display: flex; align-items: center; gap: 10px; }
+  .user-chip {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border-radius: 999px;
+    background: #eef2ff; color: #4338ca; font-size: 12.5px; font-weight: 600;
+    white-space: nowrap;
+  }
+  .avatar {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: linear-gradient(135deg, #818cf8, #4f46e5);
+    color: #fff; display: grid; place-items: center; font-size: 11px;
+  }
+  .btn-logout {
+    height: 34px; padding: 0 14px; border-radius: 9px;
+    border: 1px solid var(--border); background: #fff; color: #475569;
+    font-size: 13px; cursor: pointer; transition: .15s;
+  }
+  .btn-logout:hover { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
+
+  .container { max-width: 1240px; margin: 0 auto; padding: 26px 24px 48px; }
+
+  .stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 20px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .stat .label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .stat .dot { width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; flex: none; }
+  .stat .value { font-size: 23px; font-weight: 700; margin-top: 6px; letter-spacing: -.5px; white-space: nowrap; }
+  .stat.total .dot { background: #6366f1; }
+  .stat.active .dot { background: #f59e0b; }
+  .stat.success .dot { background: #10b981; }
+  .stat.failed .dot { background: #ef4444; }
+  .stat.tar .dot { background: #0ea5e9; }
+  .stat.size .dot { background: #8b5cf6; }
+
+  .panel {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  .panel + .panel { margin-top: 20px; }
+  .panel-head {
+    padding: 18px 22px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .panel-head h2 { margin: 0; font-size: 15.5px; }
+  .panel-head p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+  .panel-body { padding: 20px 22px; }
+
+  .create-form { display: flex; gap: 10px; flex-wrap: wrap; }
+  .create-form .input-wrap { flex: 1; min-width: 260px; position: relative; }
+  .input-wrap .prefix {
+    position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
+    color: #94a3b8; font-size: 13px; font-family: Consolas, Menlo, monospace;
+    pointer-events: none;
+  }
+  .create-form input {
+    width: 100%; height: 44px; padding: 0 13px 0 78px;
+    border: 1px solid var(--border); border-radius: 10px;
+    font-size: 14px; font-family: Consolas, Menlo, monospace;
+    outline: none; transition: .15s; background: #fff;
+  }
+  .create-form input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70, 229, .13); }
+  .btn-primary {
+    height: 44px; padding: 0 22px; border: 0; border-radius: 10px; cursor: pointer;
+    font-size: 14px; font-weight: 600; color: #fff;
+    background: linear-gradient(135deg, #6366f1, #4f46e5);
+    box-shadow: 0 10px 18px -10px rgba(79, 70, 229, .8);
+    white-space: nowrap; transition: filter .15s, transform .08s;
+  }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-primary:active { transform: translateY(1px); }
+  .btn-primary:disabled { opacity: .65; cursor: not-allowed; }
+  .form-hint { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+  .form-msg { margin-top: 12px; padding: 10px 13px; border-radius: 10px; font-size: 13px; display: none; line-height: 1.55; }
+  .form-msg.show { display: block; }
+  .form-msg.error { background: #fef2f2; color: var(--red); border: 1px solid #fecaca; }
+  .form-msg.ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+
+  .toolbar { display: flex; align-items: center; gap: 10px; }
+  .live-dot { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .live-dot i {
+    width: 7px; height: 7px; border-radius: 50%; background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+  .btn-ghost {
+    height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: #fff; color: #475569; font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .btn-ghost:hover { background: #f8fafc; color: #0f172a; }
+  .btn-ghost:disabled { opacity: .55; cursor: not-allowed; }
+
+  /* 标签页 */
+  .tabs { display: flex; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .tab {
+    position: relative; border: 0; background: none; cursor: pointer;
+    padding: 13px 14px 12px; font-size: 13.5px; font-weight: 600; color: var(--muted);
+    white-space: nowrap; display: inline-flex; align-items: center; gap: 7px;
+  }
+  .tab:hover { color: #334155; }
+  .tab.active { color: var(--primary); }
+  .tab.active::after {
+    content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px;
+    height: 2px; background: var(--primary); border-radius: 2px;
+  }
+  .tab .count {
+    font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+    background: #f1f5f9; color: #64748b; min-width: 20px; text-align: center;
+  }
+  .tab.active .count { background: #eef2ff; color: #4338ca; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+  .pane-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 20px; background: #fafbff; border-bottom: 1px solid #eef2f7;
+    font-size: 12.5px; color: var(--muted);
+  }
+  .pane-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 900px; }
+  thead th {
+    text-align: left; padding: 12px 16px;
+    font-size: 12px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .04em;
+    background: #f8fafc; border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  tbody td { padding: 14px 16px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #fafbff; }
+  .image-name {
+    font-family: Consolas, Menlo, monospace; font-size: 13px;
+    word-break: break-all; max-width: 300px;
+  }
+  .mono { font-family: Consolas, Menlo, monospace; font-size: 12.5px; color: #475569; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .nowrap { white-space: nowrap; }
+  .ellipsis { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    white-space: nowrap; border: 1px solid transparent;
+  }
+  .badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge.PENDING { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+  .badge.DOWNLOADING { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+  .badge.PACKAGING { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
+  .badge.CHECKSUM { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+  .badge.UPLOADING { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+  .badge.SUCCESS { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+  .badge.FAILED { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+  .badge.CANCELLED { background: #f8fafc; color: #64748b; border-color: #e2e8f0; }
+  .badge.RUNNING i { animation: pulse 1s infinite; }
+
+  .progress { max-width: 250px; min-width: 170px; }
+  .progress-text { font-size: 12px; color: var(--muted); line-height: 1.45; word-break: break-all; }
+  .bar { height: 6px; border-radius: 999px; background: #e8edf7; margin-top: 6px; overflow: hidden; }
+  .bar > span {
+    display: block; height: 100%; width: 0; border-radius: 999px;
+    background: linear-gradient(90deg, #818cf8, #4f46e5);
+    transition: width .45s ease;
+  }
+  .bar.success > span { background: linear-gradient(90deg, #34d399, #059669); }
+  .bar.failed > span { background: #ef4444; opacity: .65; }
+  .bar.cancelled > span { background: #94a3b8; }
+  .bar.indeterminate > span {
+    width: 35% !important;
+    background: linear-gradient(90deg, #a5b4fc, #6366f1);
+    animation: slide 1.2s ease-in-out infinite;
+  }
+  @keyframes slide {
+    0% { transform: translateX(-110%); }
+    100% { transform: translateX(320%); }
+  }
+  .progress-mini { max-width: 190px; min-width: 130px; }
+
+  .actions { display: flex; gap: 6px; white-space: nowrap; align-items: center; }
+  .btn-mini {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 28px; padding: 0 10px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--border); background: #fff; color: #475569; font-size: 12px;
+    text-decoration: none; white-space: nowrap; line-height: 1;
+  }
+  .btn-mini:hover { background: #f8fafc; color: #0f172a; }
+  .btn-mini.primary { color: #4338ca; border-color: #c7d2fe; background: #eef2ff; }
+  .btn-mini.primary:hover { background: #e0e7ff; }
+  .btn-mini.danger { color: #b91c1c; border-color: #fecaca; background: #fff; }
+  .btn-mini.danger:hover { background: #fef2f2; }
+  .btn-mini:disabled { opacity: .5; cursor: not-allowed; }
+
+  .empty { padding: 52px 20px; text-align: center; color: var(--muted); }
+  .empty svg { width: 44px; height: 44px; color: #cbd5e1; margin-bottom: 10px; }
+  .empty p { margin: 0; font-size: 13.5px; }
+  .empty small { display: block; margin-top: 6px; color: #94a3b8; }
+  .table-empty { text-align: center; color: var(--muted); padding: 36px 16px !important; font-size: 13px; }
+
+  .expire-chip {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 600; white-space: nowrap;
+  }
+  .expire-chip.ok { background: #ecfdf5; color: #047857; }
+  .expire-chip.warn { background: #fffbeb; color: #b45309; }
+  .expire-chip.danger { background: #fef2f2; color: #b91c1c; }
+
+  /* 弹窗 */
+  .modal-mask {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(15, 23, 42, .45); backdrop-filter: blur(2px);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-mask.show { display: flex; }
+  .modal {
+    width: 100%; max-width: 680px; max-height: 86vh; overflow-y: auto;
+    background: #fff; border-radius: 16px; box-shadow: 0 30px 60px -20px rgba(15, 23, 42, .45);
+  }
+  .modal-head {
+    padding: 18px 22px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    position: sticky; top: 0; background: #fff; border-radius: 16px 16px 0 0; z-index: 2;
+  }
+  .modal-head h3 { margin: 0; font-size: 15.5px; }
+  .modal-close {
+    width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border);
+    background: #fff; cursor: pointer; color: #64748b; font-size: 16px; line-height: 1;
+  }
+  .modal-close:hover { background: #f8fafc; }
+  .modal-body { padding: 20px 22px 24px; }
+  .kv { display: grid; grid-template-columns: 112px 1fr; gap: 10px 14px; font-size: 13.5px; }
+  .kv dt { color: var(--muted); font-size: 12.5px; padding-top: 2px; }
+  .kv dd { margin: 0; word-break: break-all; }
+  .kv dd.mono { font-size: 12.5px; }
+  .code-block {
+    margin: 0; padding: 12px 14px; border-radius: 10px;
+    background: #0f172a; color: #e2e8f0; font-size: 12px; line-height: 1.6;
+    font-family: Consolas, Menlo, monospace; overflow-x: auto; white-space: pre-wrap;
+    word-break: break-all; max-height: 260px; overflow-y: auto;
+  }
+  .section-title { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 20px 0 8px; }
+  .section-title:first-child { margin-top: 0; }
+  .modal-progress { padding: 12px 14px; border-radius: 10px; background: #f8fafc; border: 1px solid var(--border); }
+  .modal-progress .bar { height: 8px; margin-top: 8px; }
+
+  .toast {
+    position: fixed; right: 22px; bottom: 22px; z-index: 80;
+    padding: 11px 16px; border-radius: 10px; font-size: 13px; color: #fff;
+    background: #0f172a; box-shadow: 0 12px 30px -10px rgba(15, 23, 42, .5);
+    opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none;
+    max-width: 360px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.error { background: #b91c1c; }
+
+  @media (max-width: 1080px) {
+    .stats { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .topbar-inner { padding: 10px 14px; }
+    .container { padding: 18px 14px 36px; }
+    .brand span { display: none; }
+    .user-chip .uname { display: none; }
+    .stats { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .stat .value { font-size: 20px; }
+    .panel-head { padding: 15px 16px; flex-wrap: wrap; }
+    .panel-body { padding: 16px; }
+    .pane-head { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9h16v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9Z"/>
+          <path d="M7 9V7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"/>
+          <path d="M9 14h6"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Docker Image Transfer</h1>
+        <span>镜像下载 · 打包 · SHA256 校验 · HTTP 上传 · TAR 包导出</span>
+      </div>
+    </div>
+    <div class="user-area">
+      <div class="user-chip" title="当前登录用户">
+        <span class="avatar" id="avatar">A</span>
+        <span class="uname" id="username">已登录</span>
+      </div>
+      <button class="btn-logout" id="logoutBtn" type="button">退出登录</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="stats">
+    <div class="stat total">
+      <div class="label"><span class="dot"></span>任务总数</div>
+      <div class="value" id="statTotal">0</div>
+    </div>
+    <div class="stat active">
+      <div class="label"><span class="dot"></span>进行中</div>
+      <div class="value" id="statActive">0</div>
+    </div>
+    <div class="stat success">
+      <div class="label"><span class="dot"></span>成功</div>
+      <div class="value" id="statSuccess">0</div>
+    </div>
+    <div class="stat failed">
+      <div class="label"><span class="dot"></span>失败 / 取消</div>
+      <div class="value" id="statFailed">0</div>
+    </div>
+    <div class="stat tar">
+      <div class="label"><span class="dot"></span>TAR 包</div>
+      <div class="value" id="statTar">0</div>
+    </div>
+    <div class="stat size">
+      <div class="label"><span class="dot"></span>TAR 占用</div>
+      <div class="value" id="statTarSize">0 B</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>新建搬运任务</h2>
+        <p>输入镜像名称和 Tag，服务会自动下载、压缩、计算 SHA256、上传到目标服务器，并保留 TAR 包供导出</p>
+      </div>
+    </div>
+    <div class="panel-body">
+      <form class="create-form" id="createForm" autocomplete="off">
+        <div class="input-wrap">
+          <span class="prefix">docker://</span>
+          <input id="imageInput" type="text" placeholder="nginx:latest 或 ghcr.io/owner/app:v1.2.0" maxlength="512" spellcheck="false" required>
+        </div>
+        <button class="btn-primary" type="submit" id="createBtn">开始搬运</button>
+      </form>
+      <p class="form-hint">不写 Tag 时默认使用 latest；仅允许白名单内的 Registry。TAR 包默认保留 30 天，过期自动清理；半年未使用的镜像记录会被定期清理。</p>
+      <div class="form-msg" id="formMsg"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>资源管理</h2>
+        <p>任务实时进度、镜像使用情况与可导出的 TAR 包列表</p>
+      </div>
+      <div class="toolbar">
+        <span class="live-dot"><i></i>每 2 秒自动刷新</span>
+        <button class="btn-ghost" id="refreshBtn" type="button">立即刷新</button>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="jobs" type="button" role="tab">任务列表 <span class="count" id="tabCountJobs">0</span></button>
+      <button class="tab" data-tab="images" type="button" role="tab">镜像列表 <span class="count" id="tabCountImages">0</span></button>
+      <button class="tab" data-tab="artifacts" type="button" role="tab">导出列表（TAR 包） <span class="count" id="tabCountArtifacts">0</span></button>
+    </div>
+
+    <!-- 任务列表 -->
+    <div class="pane active" id="pane-jobs">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>镜像</th>
+              <th>状态</th>
+              <th style="min-width:200px">进度</th>
+              <th>大小</th>
+              <th>SHA256</th>
+              <th>创建时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="jobBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 镜像列表 -->
+    <div class="pane" id="pane-images">
+      <div class="pane-head">
+        <span>按镜像名聚合：记录搬运次数、占用空间与最近使用时间；超过 180 天未使用的镜像记录会被半年清理任务移除。</span>
+        <div class="pane-actions">
+          <button class="btn-ghost" id="cleanupImagesBtn" type="button">清理半年未用镜像</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>镜像</th>
+              <th>最近状态</th>
+              <th>任务数</th>
+              <th>TAR 包</th>
+              <th>占用空间</th>
+              <th>下载次数</th>
+              <th>最近使用</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="imageBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 导出列表 -->
+    <div class="pane" id="pane-artifacts">
+      <div class="pane-head">
+        <span>生成的 <code>.tar.gz</code> 会保留在此列表中，可直接下载到目标机器执行 <code>gunzip -c xxx.tar.gz | docker load</code>；保存 30 天后自动清理。</span>
+        <div class="pane-actions">
+          <button class="btn-ghost" id="cleanupArtifactsBtn" type="button">清理过期 TAR</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>TAR 包</th>
+              <th>镜像</th>
+              <th>大小</th>
+              <th>SHA256</th>
+              <th>创建时间</th>
+              <th>到期时间</th>
+              <th>下载</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="artifactBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 任务详情 -->
+<div class="modal-mask" id="modalMask" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle">任务详情</h3>
+      <button class="modal-close" id="modalClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var STATUS_TEXT = {
+    PENDING: "等待中",
+    DOWNLOADING: "下载中",
+    PACKAGING: "打包中",
+    CHECKSUM: "校验中",
+    UPLOADING: "上传中",
+    SUCCESS: "成功",
+    FAILED: "失败",
+    CANCELLED: "已取消"
+  };
+  var ACTIVE = { PENDING: 1, DOWNLOADING: 1, PACKAGING: 1, CHECKSUM: 1, UPLOADING: 1 };
+
+  var jobs = [], images = [], artifacts = [];
+  var currentDetailId = null;
+  var activeTab = "jobs";
+  var toastTimer = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function toast(text, isError) {
+    var el = $("toast");
+    el.textContent = text;
+    el.className = "toast show" + (isError ? " error" : "");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = "toast"; }, 3000);
+  }
+
+  function fmtSize(bytes) {
+    if (bytes == null || bytes === "" || isNaN(bytes)) return "—";
+    bytes = Number(bytes);
+    if (bytes < 1024) return bytes + " B";
+    var units = ["KB", "MB", "GB", "TB"];
+    var i = -1;
+    do { bytes /= 1024; i++; } while (bytes >= 1024 && i < units.length - 1);
+    return bytes.toFixed(bytes >= 100 ? 0 : bytes >= 10 ? 1 : 2) + " " + units[i];
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    function p(n) { return n < 10 ? "0" + n : "" + n; }
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " +
+      p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+
+  function shortSha(sha) {
+    if (!sha) return '<span class="muted">—</span>';
+    return '<span class="mono" title="' + esc(sha) + '">' + esc(sha.slice(0, 12)) + '…</span>';
+  }
+
+  function pctOf(job) {
+    var n = Number(job.percent);
+    if (isNaN(n)) return 0;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  }
+
+  async function api(path, options) {
+    var opts = Object.assign({ method: "GET", credentials: "same-origin", headers: {} }, options || {});
+    if (opts.body && typeof opts.body !== "string") {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(opts.body);
+    }
+    var res = await fetch(path, opts);
+    if (res.status === 401) {
+      window.location.replace("/login");
+      throw new Error("unauthorized");
+    }
+    var data = null;
+    try { data = await res.json(); } catch (e) { /* ignore */ }
+    return { status: res.status, ok: res.ok, data: data };
+  }
+
+  function detailMessage(data, fallback) {
+    if (data && data.detail) {
+      if (typeof data.detail === "string") return data.detail;
+      if (typeof data.detail === "object" && data.detail.message) return data.detail.message;
+    }
+    return fallback;
+  }
+
+  function showFormMsg(text, type) {
+    var el = $("formMsg");
+    el.className = "form-msg show " + (type || "error");
+    el.textContent = text;
+  }
+  function hideFormMsg() { $("formMsg").className = "form-msg"; }
+
+  function barHtml(status, percent, extraClass) {
+    var pct = Math.max(0, Math.min(100, Number(percent) || 0));
+    var cls = "bar" + (extraClass ? " " + extraClass : "");
+    if (status === "SUCCESS") { cls += " success"; pct = 100; }
+    else if (status === "FAILED") cls += " failed";
+    else if (status === "CANCELLED") cls += " cancelled";
+    else if (status === "DOWNLOADING" && pct === 0) cls += " indeterminate";
+    return '<div class="' + cls + '"><span style="width:' + pct + '%"></span></div>';
+  }
+
+  /* ---------------- 任务 ---------------- */
+  function progressCell(job) {
+    var pct = pctOf(job);
+    var text = job.progress || "";
+    if (job.status === "FAILED" && job.error) {
+      text = job.error.length > 140 ? job.error.slice(0, 140) + "…" : job.error;
+    }
+    var tip = job.status === "FAILED" ? job.error : job.progress;
+    return '<div class="progress">' +
+      '<div class="progress-text" title="' + esc(tip) + '">' + esc(text) + '</div>' +
+      barHtml(job.status, pct) +
+      '</div>';
+  }
+
+  function renderRow(job) {
+    var active = !!ACTIVE[job.status];
+    var actions =
+      '<button class="btn-mini" type="button" data-action="detail" data-id="' + esc(job.job_id) + '">详情</button>' +
+      (active ? '<button class="btn-mini danger" type="button" data-action="cancel" data-id="' + esc(job.job_id) + '">取消</button>' : '');
+
+    return '<tr>' +
+      '<td><div class="image-name">' + esc(job.image) + '</div><div class="muted mono">' + esc(job.job_id.slice(0, 8)) + '</div></td>' +
+      '<td><span class="badge ' + esc(job.status) + (active ? ' RUNNING' : '') + '"><i></i>' + esc(STATUS_TEXT[job.status] || job.status) + '</span></td>' +
+      '<td>' + progressCell(job) + '</td>' +
+      '<td><span class="mono">' + fmtSize(job.file_size) + '</span></td>' +
+      '<td>' + shortSha(job.sha256) + '</td>' +
+      '<td><span class="muted">' + esc(fmtTime(job.created_at)) + '</span></td>' +
+      '<td><div class="actions">' + actions + '</div></td>' +
+      '</tr>';
+  }
+
+  function renderJobs() {
+    $("tabCountJobs").textContent = jobs.length;
+    if (!jobs.length) {
+      $("jobBody").innerHTML = '<tr><td colspan="7" class="table-empty">暂无任务，在上方输入镜像名称开始第一次搬运</td></tr>';
+      return;
+    }
+    $("jobBody").innerHTML = jobs.map(renderRow).join("");
+  }
+
+  /* ---------------- 镜像列表 ---------------- */
+  function renderImages() {
+    $("tabCountImages").textContent = images.length;
+    if (!images.length) {
+      $("imageBody").innerHTML = '<tr><td colspan="8" class="table-empty">暂无镜像记录</td></tr>';
+      return;
+    }
+    $("imageBody").innerHTML = images.map(function (img) {
+      var active = !!ACTIVE[img.last_status];
+      var progressHtml = "";
+      if (active) {
+        progressHtml = '<div class="progress progress-mini" style="margin-top:6px">' +
+          '<div class="progress-text" title="' + esc(img.last_progress) + '">' + esc(img.last_progress || "") + '</div>' +
+          barHtml(img.last_status, img.last_percent) +
+          '</div>';
+      }
+      var actions = '<button class="btn-mini primary" type="button" data-action="rerun" data-image="' + esc(img.image) + '">再搬运</button>';
+      if (img.latest_artifact_id) {
+        actions += '<a class="btn-mini" href="/api/v1/artifacts/' + encodeURIComponent(img.latest_artifact_id) + '/download" data-download="1">下载 TAR</a>';
+      }
+      return '<tr>' +
+        '<td><div class="image-name">' + esc(img.image) + '</div></td>' +
+        '<td><span class="badge ' + esc(img.last_status || "PENDING") + (active ? ' RUNNING' : '') + '"><i></i>' + esc(STATUS_TEXT[img.last_status] || "—") + '</span>' + progressHtml + '</td>' +
+        '<td><span class="mono">' + Number(img.job_count || 0) + '</span></td>' +
+        '<td><span class="mono">' + Number(img.artifact_count || 0) + '</span></td>' +
+        '<td><span class="mono">' + fmtSize(img.artifact_size || 0) + '</span></td>' +
+        '<td><span class="mono">' + Number(img.download_count || 0) + '</span></td>' +
+        '<td><span class="muted nowrap">' + esc(fmtTime(img.last_used_at)) + '</span></td>' +
+        '<td><div class="actions">' + actions + '</div></td>' +
+        '</tr>';
+    }).join("");
+  }
+
+  /* ---------------- 导出列表 ---------------- */
+  function expireHtml(a) {
+    if (a.expired) return '<span class="expire-chip danger">已过期</span>';
+    var days = Number(a.remaining_days || 0);
+    var cls = days <= 3 ? "danger" : days <= 7 ? "warn" : "ok";
+    return '<span class="expire-chip ' + cls + '">剩 ' + days + ' 天</span>';
+  }
+
+  function renderArtifacts() {
+    $("tabCountArtifacts").textContent = artifacts.length;
+    if (!artifacts.length) {
+      $("artifactBody").innerHTML = '<tr><td colspan="8" class="table-empty">暂无 TAR 包，任务完成打包后会自动出现在这里</td></tr>';
+      return;
+    }
+    $("artifactBody").innerHTML = artifacts.map(function (a) {
+      return '<tr>' +
+        '<td><div class="image-name" title="' + esc(a.filename) + '">' + esc(a.filename) + '</div><div class="muted mono">' + esc(a.job_id.slice(0, 8)) + '</div></td>' +
+        '<td><div class="image-name">' + esc(a.image) + '</div></td>' +
+        '<td><span class="mono">' + fmtSize(a.size) + '</span></td>' +
+        '<td>' + shortSha(a.sha256) + '</td>' +
+        '<td><span class="muted nowrap">' + esc(fmtTime(a.created_at)) + '</span></td>' +
+        '<td><div class="muted nowrap">' + esc(fmtTime(a.expires_at)) + '</div><div style="margin-top:4px">' + expireHtml(a) + '</div></td>' +
+        '<td><span class="mono">' + Number(a.download_count || 0) + '</span>' + (a.last_downloaded_at ? '<div class="muted nowrap" style="font-size:11.5px">' + esc(fmtTime(a.last_downloaded_at)) + '</div>' : '') + '</td>' +
+        '<td><div class="actions">' +
+          '<a class="btn-mini primary" href="/api/v1/artifacts/' + encodeURIComponent(a.artifact_id) + '/download" data-download="1">下载</a>' +
+          '<button class="btn-mini danger" type="button" data-action="delete-artifact" data-id="' + esc(a.artifact_id) + '">删除</button>' +
+        '</div></td>' +
+        '</tr>';
+    }).join("");
+  }
+
+  function renderStats() {
+    var total = jobs.length;
+    var activeCount = 0, successCount = 0, failedCount = 0;
+    jobs.forEach(function (j) {
+      if (ACTIVE[j.status]) activeCount++;
+      else if (j.status === "SUCCESS") successCount++;
+      else if (j.status === "FAILED" || j.status === "CANCELLED") failedCount++;
+    });
+    var tarCount = artifacts.length;
+    var tarSize = 0;
+    artifacts.forEach(function (a) { tarSize += Number(a.size || 0); });
+    $("statTotal").textContent = total;
+    $("statActive").textContent = activeCount;
+    $("statSuccess").textContent = successCount;
+    $("statFailed").textContent = failedCount;
+    $("statTar").textContent = tarCount;
+    $("statTarSize").textContent = fmtSize(tarSize);
+  }
+
+  async function loadJobs() {
+    try {
+      var r = await api("/api/v1/jobs?limit=200");
+      if (r.ok && Array.isArray(r.data)) {
+        jobs = r.data;
+        renderJobs();
+        renderStats();
+        if (currentDetailId) {
+          var cur = jobs.find(function (j) { return j.job_id === currentDetailId; });
+          if (cur) renderDetail(cur);
+        }
+      }
+    } catch (e) { /* 401 已跳转 */ }
+  }
+
+  async function loadImages() {
+    try {
+      var r = await api("/api/v1/images?limit=500");
+      if (r.ok && Array.isArray(r.data)) {
+        images = r.data;
+        renderImages();
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  async function loadArtifacts() {
+    try {
+      var r = await api("/api/v1/artifacts?limit=500");
+      if (r.ok && Array.isArray(r.data)) {
+        artifacts = r.data;
+        renderArtifacts();
+        renderStats();
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  async function refreshAll() {
+    await Promise.all([loadJobs(), loadImages(), loadArtifacts()]);
+  }
+
+  /* ---------------- 详情弹窗 ---------------- */
+  function renderDetail(job) {
+    var pct = job.status === "SUCCESS" ? 100 : pctOf(job);
+    var resultJson = "—";
+    if (job.upload_result != null) {
+      try {
+        resultJson = typeof job.upload_result === "string"
+          ? job.upload_result
+          : JSON.stringify(job.upload_result, null, 2);
+      } catch (e) { resultJson = String(job.upload_result); }
+    }
+
+    var html = "" +
+      '<div class="section-title">当前进度</div>' +
+      '<div class="modal-progress">' +
+        '<div class="progress-text" style="font-size:13px;color:#334155">' + esc(job.progress || "—") + ' <b style="color:#4338ca">' + pct + '%</b></div>' +
+        barHtml(job.status, pct) +
+      '</div>' +
+      '<div class="section-title">基本信息</div>' +
+      '<dl class="kv">' +
+        '<dt>任务 ID</dt><dd class="mono">' + esc(job.job_id) + '</dd>' +
+        '<dt>镜像</dt><dd class="mono">' + esc(job.image) + '</dd>' +
+        '<dt>状态</dt><dd><span class="badge ' + esc(job.status) + '"><i></i>' + esc(STATUS_TEXT[job.status] || job.status) + '</span></dd>' +
+        '<dt>文件大小</dt><dd>' + fmtSize(job.file_size) + (job.file_size != null ? ' <span class="muted">(' + Number(job.file_size).toLocaleString() + ' 字节)</span>' : '') + '</dd>' +
+        '<dt>SHA256</dt><dd class="mono">' + (job.sha256 ? esc(job.sha256) : '—') + '</dd>' +
+        '<dt>创建时间</dt><dd>' + esc(fmtTime(job.created_at)) + '</dd>' +
+        '<dt>更新时间</dt><dd>' + esc(fmtTime(job.updated_at)) + '</dd>' +
+      '</dl>';
+
+    if (job.error) {
+      html += '<div class="section-title">错误信息</div><pre class="code-block">' + esc(job.error) + '</pre>';
+    }
+    if (job.upload_result != null) {
+      html += '<div class="section-title">上传结果</div><pre class="code-block">' + esc(resultJson) + '</pre>';
+    }
+    if (job.sha256) {
+      html += '<div class="section-title">目标机器导入命令</div>' +
+        '<pre class="code-block">gunzip -c ' + esc(job.image.replace(/[^A-Za-z0-9._-]/g, "_")) + '.tar.gz | docker load</pre>';
+    }
+
+    $("modalBody").innerHTML = html;
+    $("modalTitle").textContent = "任务详情 · " + (STATUS_TEXT[job.status] || job.status);
+  }
+
+  function openDetail(id) {
+    var job = jobs.find(function (j) { return j.job_id === id; });
+    if (!job) return;
+    currentDetailId = id;
+    renderDetail(job);
+    $("modalMask").classList.add("show");
+  }
+
+  function closeDetail() {
+    currentDetailId = null;
+    $("modalMask").classList.remove("show");
+  }
+
+  /* ---------------- 操作 ---------------- */
+  async function createJob(image) {
+    var r = await api("/api/v1/jobs", { method: "POST", body: { image: image } });
+    return r;
+  }
+
+  async function onCreateSubmit(evt) {
+    evt.preventDefault();
+    hideFormMsg();
+    var input = $("imageInput");
+    var image = input.value.trim();
+    if (!image) {
+      showFormMsg("请输入镜像名称", "error");
+      input.focus();
+      return;
+    }
+    var btn = $("createBtn");
+    btn.disabled = true;
+    btn.textContent = "提交中…";
+    try {
+      var r = await createJob(image);
+      if (r.ok && r.data) {
+        showFormMsg("任务已创建：" + r.data.image + "（" + r.data.job_id.slice(0, 8) + "）", "ok");
+        input.value = "";
+        switchTab("jobs");
+        await refreshAll();
+      } else {
+        showFormMsg(detailMessage(r.data, "创建任务失败，请稍后重试"), "error");
+      }
+    } catch (e) {
+      if (!e || e.message !== "unauthorized") showFormMsg("请求失败，请检查网络连接", "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "开始搬运";
+    }
+  }
+
+  async function cancelJob(id, btn) {
+    btn.disabled = true;
+    btn.textContent = "取消中…";
+    try {
+      var r = await api("/api/v1/jobs/" + encodeURIComponent(id) + "/cancel", { method: "POST" });
+      if (!r.ok) showFormMsg(detailMessage(r.data, "取消失败"), "error");
+      await refreshAll();
+    } catch (e) {
+      if (!e || e.message !== "unauthorized") showFormMsg("请求失败，请检查网络连接", "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "取消";
+    }
+  }
+
+  async function deleteArtifact(id, btn) {
+    if (!window.confirm("确定要删除这个 TAR 包吗？删除后无法恢复，也不影响已上传到目标服务器的镜像。")) return;
+    btn.disabled = true;
+    try {
+      var r = await api("/api/v1/artifacts/" + encodeURIComponent(id), { method: "DELETE" });
+      if (r.ok) {
+        toast("TAR 包已删除");
+        await refreshAll();
+      } else {
+        toast(detailMessage(r.data, "删除失败"), true);
+      }
+    } catch (e) {
+      if (!e || e.message !== "unauthorized") toast("请求失败，请检查网络连接", true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function cleanupImages(btn) {
+    if (!window.confirm("将清理超过 180 天未使用的镜像记录（保留历史任务和未过期 TAR 包），继续吗？")) return;
+    btn.disabled = true;
+    try {
+      var r = await api("/api/v1/images/cleanup", { method: "POST" });
+      if (r.ok) {
+        toast("已清理 " + Number(r.data.removed || 0) + " 条未使用镜像记录");
+        await refreshAll();
+      } else {
+        toast(detailMessage(r.data, "清理失败"), true);
+      }
+    } catch (e) {
+      if (!e || e.message !== "unauthorized") toast("请求失败，请检查网络连接", true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function cleanupArtifacts(btn) {
+    btn.disabled = true;
+    try {
+      var r = await api("/api/v1/artifacts/cleanup", { method: "POST" });
+      if (r.ok) {
+        toast("已清理 " + Number(r.data.deleted || 0) + " 个过期 TAR 包");
+        await refreshAll();
+      } else {
+        toast(detailMessage(r.data, "清理失败"), true);
+      }
+    } catch (e) {
+      if (!e || e.message !== "unauthorized") toast("请求失败，请检查网络连接", true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function switchTab(tab) {
+    activeTab = tab;
+    Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (el) {
+      el.classList.toggle("active", el.getAttribute("data-tab") === tab);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".pane"), function (el) {
+      el.classList.toggle("active", el.id === "pane-" + tab);
+    });
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  $("jobBody").addEventListener("click", function (evt) {
+    var btn = evt.target.closest("[data-action]");
+    if (!btn) return;
+    var id = btn.getAttribute("data-id");
+    var action = btn.getAttribute("data-action");
+    if (action === "detail") openDetail(id);
+    else if (action === "cancel") cancelJob(id, btn);
+  });
+
+  $("imageBody").addEventListener("click", async function (evt) {
+    var link = evt.target.closest("a[data-download]");
+    if (link) {
+      setTimeout(refreshAll, 1500);
+      return;
+    }
+    var btn = evt.target.closest("[data-action]");
+    if (!btn) return;
+    if (btn.getAttribute("data-action") === "rerun") {
+      var image = btn.getAttribute("data-image");
+      btn.disabled = true;
+      btn.textContent = "提交中…";
+      try {
+        var r = await createJob(image);
+        if (r.ok && r.data) {
+          toast("已重新提交任务：" + image);
+          $("imageInput").value = "";
+          switchTab("jobs");
+          await refreshAll();
+        } else {
+          toast(detailMessage(r.data, "创建任务失败"), true);
+        }
+      } catch (e) {
+        if (!e || e.message !== "unauthorized") toast("请求失败，请检查网络连接", true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "再搬运";
+      }
+    }
+  });
+
+  $("artifactBody").addEventListener("click", function (evt) {
+    var link = evt.target.closest("a[data-download]");
+    if (link) {
+      toast("开始下载，完成后将刷新下载次数");
+      setTimeout(refreshAll, 2000);
+      return;
+    }
+    var btn = evt.target.closest("[data-action]");
+    if (!btn) return;
+    if (btn.getAttribute("data-action") === "delete-artifact") {
+      deleteArtifact(btn.getAttribute("data-id"), btn);
+    }
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (el) {
+    el.addEventListener("click", function () { switchTab(el.getAttribute("data-tab")); });
+  });
+
+  $("createForm").addEventListener("submit", onCreateSubmit);
+  $("refreshBtn").addEventListener("click", function () { refreshAll(); toast("已刷新"); });
+  $("cleanupImagesBtn").addEventListener("click", function () { cleanupImages(this); });
+  $("cleanupArtifactsBtn").addEventListener("click", function () { cleanupArtifacts(this); });
+  $("modalClose").addEventListener("click", closeDetail);
+  $("modalMask").addEventListener("click", function (evt) {
+    if (evt.target === $("modalMask")) closeDetail();
+  });
+  document.addEventListener("keydown", function (evt) {
+    if (evt.key === "Escape") closeDetail();
+  });
+
+  $("logoutBtn").addEventListener("click", async function () {
+    try { await api("/api/v1/auth/logout", { method: "POST" }); } catch (e) { /* ignore */ }
+    window.location.replace("/login");
+  });
+
+  async function initUser() {
+    try {
+      var r = await api("/api/v1/auth/status");
+      var s = r.data || {};
+      if (!s.authenticated) {
+        window.location.replace("/login");
+        return;
+      }
+      var name = s.username || "admin";
+      if (name === "api-token") name = "API";
+      $("username").textContent = name;
+      $("avatar").textContent = (name.charAt(0) || "U").toUpperCase();
+    } catch (e) { /* ignore */ }
+  }
+
+  initUser();
+  refreshAll();
+  setInterval(function () {
+    if (!document.hidden) refreshAll();
+  }, 2000);
+})();
+</script>
+</body>
+</html>
