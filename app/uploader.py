@@ -71,6 +71,13 @@ async def upload_file(
 
     headers = {"Idempotency-Key": job_id}
     if settings.upload_token:
+        try:
+            settings.upload_token.encode("ascii")
+        except UnicodeEncodeError:
+            raise RuntimeError(
+                "UPLOAD_TOKEN 含有中文等非 ASCII 字符（可能还是 .env.example 里的占位符），"
+                "HTTP 请求头无法发送，请改成上传接收端提供的真实令牌"
+            )
         headers["Authorization"] = f"Bearer {settings.upload_token}"
 
     timeout = httpx.Timeout(
