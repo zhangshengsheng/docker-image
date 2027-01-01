@@ -627,7 +627,11 @@
     var active = !!ACTIVE[job.status];
     var actions =
       '<button class="btn-mini" type="button" data-action="detail" data-id="' + esc(job.job_id) + '">详情</button>' +
-      (active ? '<button class="btn-mini danger" type="button" data-action="cancel" data-id="' + esc(job.job_id) + '">取消</button>' : '');
+      (active
+        ? '<button class="btn-mini danger" type="button" data-action="cancel" data-id="' + esc(job.job_id) + '">取消</button>'
+        : ((job.status === "FAILED" || job.status === "CANCELLED")
+          ? '<button class="btn-mini primary" type="button" data-action="retry" data-id="' + esc(job.job_id) + '">重试</button>'
+          : ''));
 
     return '<tr>' +
       '<td><div class="image-name">' + esc(job.image) + '</div><div class="muted mono">' + esc(job.job_id.slice(0, 8)) + '</div></td>' +
@@ -811,6 +815,11 @@
       html += '<div class="section-title">目标机器导入命令</div>' +
         '<pre class="code-block">gunzip -c ' + esc(job.image.replace(/[^A-Za-z0-9._-]/g, "_")) + '.tar.gz | docker load</pre>';
     }
+    if (job.status === "FAILED" || job.status === "CANCELLED") {
+      html += '<div style="margin-top:18px">' +
+        '<button class="btn-mini primary" type="button" data-action="retry" data-id="' + esc(job.job_id) + '">重试此任务</button>' +
+        '</div>';
+    }
 
     $("modalBody").innerHTML = html;
     $("modalTitle").textContent = "任务详情 · " + (STATUS_TEXT[job.status] || job.status);
@@ -878,6 +887,30 @@
     } finally {
       btn.disabled = false;
       btn.textContent = "取消";
+    }
+  }
+
+  async function retryJob(id, btn) {
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "提交中…";
+    }
+    try {
+      var r = await api("/api/v1/jobs/" + encodeURIComponent(id) + "/retry", { method: "POST" });
+      if (r.ok && r.data) {
+        toast("已重新提交任务：" + r.data.image);
+        if ($("modalMask").classList.contains("show")) closeDetail();
+        await refreshAll();
+      } else {
+        toast(detailMessage(r.data, "重试失败"), true);
+      }
+    } catch (e) {
+      if (!e || e.message !== "unauthorized") toast("请求失败，请检查网络连接", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "重试";
+      }
     }
   }
 
@@ -952,6 +985,13 @@
     var action = btn.getAttribute("data-action");
     if (action === "detail") openDetail(id);
     else if (action === "cancel") cancelJob(id, btn);
+    else if (action === "retry") retryJob(id, btn);
+  });
+
+  $("modalBody").addEventListener("click", function (evt) {
+    var btn = evt.target.closest('[data-action="retry"]');
+    if (!btn) return;
+    retryJob(btn.getAttribute("data-id"), btn);
   });
 
   $("imageBody").addEventListener("click", async function (evt) {

@@ -301,6 +301,26 @@ async def cancel_task(job_id: str, user: str = Depends(require_user)):
     return job
 
 
+@app.post("/api/v1/jobs/{job_id}/retry")
+async def retry_task(job_id: str, user: str = Depends(require_user)):
+    job = get_job(job_id)
+    if not job:
+        api_error(404, "NOT_FOUND", "任务不存在")
+    if job["status"] not in ("FAILED", "CANCELLED"):
+        api_error(409, "NOT_RETRYABLE", "只有失败或已取消的任务可以重试")
+    try:
+        image = normalize_image(job["image"])
+    except ValueError as exc:
+        api_error(400, "INVALID_IMAGE", str(exc))
+
+    running = sum(1 for item in list_jobs(500) if item["status"] in RUNNING_STATUSES)
+    new_id = await enqueue_job(image)
+    new_job = get_job(new_id)
+    new_job["queued_ahead"] = max(0, running)
+    new_job["retry_of"] = job_id
+    return new_job
+
+
 # ---------------------------------------------------------------------------
 # 镜像列表
 # ---------------------------------------------------------------------------
