@@ -2,16 +2,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    # ---- 上传目标 ----
-    upload_url: str = ""
-    upload_token: str = ""
-    upload_retries: int = 3
-
     # ---- 运行参数 ----
     data_dir: str = "/data"
     max_concurrent: int = 2
     download_timeout: int = 7200
-    upload_timeout: int = 7200
 
     # ---- TAR 包与镜像保留策略 ----
     # TAR 包保留天数，到期后由后台任务自动清理

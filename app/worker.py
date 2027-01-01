@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Callable
 
-from app.artifacts import artifact_abs_path, store_artifact
+from app.artifacts import store_artifact
 from app.config import settings
 from app.database import (
     ACTIVE_STATUSES,
@@ -22,15 +22,13 @@ from app.database import (
 from app.errors import JobCancelled
 from app.image_downloader import download_image
 from app.packager import package_image
-from app.uploader import upload_file
 
 logger = logging.getLogger("app.worker")
 
 # 各阶段在总进度中的区间（百分比）
-STAGE_DOWNLOAD = (0, 45)
-STAGE_PACKAGE = (45, 70)
-STAGE_CHECKSUM = (70, 80)
-STAGE_UPLOAD = (80, 100)
+STAGE_DOWNLOAD = (0, 55)
+STAGE_PACKAGE = (55, 80)
+STAGE_CHECKSUM = (80, 100)
 
 
 def fmt_bytes(num: float | int | None) -> str:
@@ -230,7 +228,6 @@ class WorkerPool:
         d_base, d_end = STAGE_DOWNLOAD
         p_base, p_end = STAGE_PACKAGE
         c_base, c_end = STAGE_CHECKSUM
-        u_base, u_end = STAGE_UPLOAD
 
         try:
             update_job(
@@ -274,7 +271,7 @@ class WorkerPool:
             )
             if cancel_event.is_set():
                 raise JobCancelled("任务已取消")
-            # 压缩完成后删除未压缩 tar，降低磁盘峰值与后续上传占用
+            # 压缩完成后删除未压缩 tar，降低磁盘峰值
             try:
                 os.remove(tar_file)
             except OSError:
@@ -296,34 +293,18 @@ class WorkerPool:
             if cancel_event.is_set():
                 raise JobCancelled("任务已取消")
 
-            # 压缩包转存到持久化导出目录（默认保留 30 天，可在“导出列表”下载）
+            # 压缩包转存到持久化导出目录（默认保留 30 天，在“导出列表”下载）
             artifact = store_artifact(job_id, image, gzip_file, digest)
-            archive_file = artifact_abs_path(artifact["rel_path"])
-
-            update_job(
-                job_id,
-                status="UPLOADING",
-                progress="正在上传镜像 0%",
-                percent=u_base,
-                sha256=digest,
-                file_size=size,
-            )
-            upload_progress = StageProgress(
-                job_id, "UPLOADING", u_base, u_end - u_base, "正在上传镜像"
-            )
-            result = await upload_file(
-                archive_file, image, job_id, cancel_event,
-                on_progress=upload_progress.report,
-            )
-
+            archive_size = artifact["size"] if artifact else size
             update_job(
                 job_id,
                 status="SUCCESS",
-                progress="上传完成",
+                progress="已完成，可在「导出列表」下载 TAR 包",
                 percent=100,
-                upload_result=result,
+                sha256=digest,
+                file_size=archive_size,
             )
-            logger.info("任务 %s 成功: %s (%s bytes)", job_id, image, size)
+            logger.info("任务 %s 成功: %s (%s bytes)", job_id, image, archive_size)
 
         except JobCancelled:
             update_job(job_id, status="CANCELLED", progress="任务已取消", error="")

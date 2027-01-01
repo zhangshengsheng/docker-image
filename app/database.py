@@ -1,4 +1,3 @@
-import json
 import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -7,8 +6,10 @@ from app.config import settings
 
 DB_PATH = os.path.join(settings.data_dir, "jobs.db")
 
-ACTIVE_STATUSES = ("DOWNLOADING", "PACKAGING", "CHECKSUM", "UPLOADING")
+ACTIVE_STATUSES = ("DOWNLOADING", "PACKAGING", "CHECKSUM")
 TERMINAL_STATUSES = ("SUCCESS", "FAILED", "CANCELLED")
+# 旧版本遗留的运行中状态（上传阶段已移除），重启时一并重新排队
+LEGACY_RUNNING_STATUSES = ("UPLOADING",)
 
 
 def now() -> str:
@@ -48,7 +49,6 @@ def init_db():
             error TEXT NOT NULL DEFAULT '',
             file_size INTEGER,
             sha256 TEXT,
-            upload_result TEXT,
             percent INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
@@ -164,7 +164,7 @@ def create_job(job_id: str, image: str):
 def update_job(job_id: str, **fields):
     allowed = {
         "status", "progress", "error", "file_size",
-        "sha256", "upload_result", "percent",
+        "sha256", "percent",
     }
     fields = {k: v for k, v in fields.items() if k in allowed}
     if not fields:
@@ -172,11 +172,6 @@ def update_job(job_id: str, **fields):
 
     if "percent" in fields:
         fields["percent"] = max(0, min(100, int(fields["percent"])))
-
-    if "upload_result" in fields and fields["upload_result"] is not None:
-        fields["upload_result"] = json.dumps(
-            fields["upload_result"], ensure_ascii=False
-        )
 
     fields["updated_at"] = now()
     assignments = ", ".join(f"{key}=?" for key in fields)
@@ -197,11 +192,8 @@ def update_job(job_id: str, **fields):
 
 def _row_to_job(row: sqlite3.Row) -> dict:
     result = dict(row)
-    if result.get("upload_result"):
-        try:
-            result["upload_result"] = json.loads(result["upload_result"])
-        except ValueError:
-            pass
+    # 兼容旧库：移除已废弃的上传结果字段
+    result.pop("upload_result", None)
     return result
 
 
@@ -297,12 +289,13 @@ def delete_jobs_by_status(statuses: tuple[str, ...]) -> int:
 
 def reset_interrupted_jobs() -> int:
     """服务重启后，把中断的运行中任务重新排回队列。"""
-    placeholders = ",".join("?" for _ in ACTIVE_STATUSES)
+    statuses = ACTIVE_STATUSES + LEGACY_RUNNING_STATUSES
+    placeholders = ",".join("?" for _ in statuses)
     with connect() as db:
         cur = db.execute(
             f"UPDATE jobs SET status='PENDING', progress='服务重启，等待重新执行', "
             f"percent=0, error='', updated_at=? WHERE status IN ({placeholders})",
-            (now(), *ACTIVE_STATUSES),
+            (now(), *statuses),
         )
         return cur.rowcount
 

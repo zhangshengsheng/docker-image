@@ -41,7 +41,7 @@ logger = logging.getLogger("app.main")
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
-RUNNING_STATUSES = {"PENDING", "DOWNLOADING", "PACKAGING", "CHECKSUM", "UPLOADING"}
+RUNNING_STATUSES = {"PENDING", "DOWNLOADING", "PACKAGING", "CHECKSUM"}
 
 
 class CreateJobRequest(BaseModel):
@@ -97,8 +97,6 @@ async def lifespan(app: FastAPI):
         logger.warning("正在使用默认密码 admin123，请在 .env 中修改 AUTH_PASSWORD")
     if not settings.session_secret:
         logger.warning("未设置 SESSION_SECRET，当前由登录密码派生会话密钥")
-    if not settings.upload_url:
-        logger.warning("未设置 UPLOAD_URL，创建的任务会在上传阶段失败")
 
     await worker_pool.start()
     janitor_task = asyncio.create_task(janitor_loop(), name="janitor")

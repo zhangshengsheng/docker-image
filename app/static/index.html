@@ -201,7 +201,6 @@
   .badge.DOWNLOADING { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
   .badge.PACKAGING { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
   .badge.CHECKSUM { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
-  .badge.UPLOADING { background: #fffbeb; color: #b45309; border-color: #fde68a; }
   .badge.SUCCESS { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
   .badge.FAILED { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
   .badge.CANCELLED { background: #f8fafc; color: #64748b; border-color: #e2e8f0; }
@@ -334,7 +333,7 @@
       </div>
       <div>
         <h1>Docker Image Transfer</h1>
-        <span>镜像下载 · 打包 · SHA256 校验 · HTTP 上传 · TAR 包导出</span>
+        <span>镜像下载 · 打包 · SHA256 校验 · TAR 包导出</span>
       </div>
     </div>
     <div class="user-area">
@@ -379,7 +378,7 @@
     <div class="panel-head">
       <div>
         <h2>新建搬运任务</h2>
-        <p>输入镜像名称和 Tag，服务会自动下载、压缩、计算 SHA256、上传到目标服务器，并保留 TAR 包供导出</p>
+        <p>输入镜像名称和 Tag，服务会自动下载、压缩、计算 SHA256，生成的 TAR 包保存在「导出列表」中供下载</p>
       </div>
     </div>
     <div class="panel-body">
@@ -517,12 +516,11 @@
     DOWNLOADING: "下载中",
     PACKAGING: "打包中",
     CHECKSUM: "校验中",
-    UPLOADING: "上传中",
     SUCCESS: "成功",
     FAILED: "失败",
     CANCELLED: "已取消"
   };
-  var ACTIVE = { PENDING: 1, DOWNLOADING: 1, PACKAGING: 1, CHECKSUM: 1, UPLOADING: 1 };
+  var ACTIVE = { PENDING: 1, DOWNLOADING: 1, PACKAGING: 1, CHECKSUM: 1 };
 
   var jobs = [], images = [], artifacts = [];
   var currentDetailId = null;
@@ -631,6 +629,10 @@
 
   function renderRow(job) {
     var active = !!ACTIVE[job.status];
+    var art = null;
+    for (var i = 0; i < artifacts.length; i++) {
+      if (artifacts[i].job_id === job.job_id) { art = artifacts[i]; break; }
+    }
     var actions =
       '<button class="btn-mini" type="button" data-action="detail" data-id="' + esc(job.job_id) + '">详情</button>' +
       (active
@@ -638,7 +640,9 @@
         : ((job.status === "FAILED" || job.status === "CANCELLED")
           ? '<button class="btn-mini primary" type="button" data-action="retry" data-id="' + esc(job.job_id) + '">重试</button>' +
             '<button class="btn-mini danger" type="button" data-action="delete-job" data-id="' + esc(job.job_id) + '">删除</button>'
-          : ''));
+          : ((job.status === "SUCCESS" && art)
+            ? '<a class="btn-mini primary" href="/api/v1/artifacts/' + encodeURIComponent(art.artifact_id) + '/download" data-download="1">下载</a>'
+            : '')));
 
     return '<tr>' +
       '<td><div class="image-name">' + esc(job.image) + '</div><div class="muted mono">' + esc(job.job_id.slice(0, 8)) + '</div></td>' +
@@ -786,13 +790,9 @@
   /* ---------------- 详情弹窗 ---------------- */
   function renderDetail(job) {
     var pct = job.status === "SUCCESS" ? 100 : pctOf(job);
-    var resultJson = "—";
-    if (job.upload_result != null) {
-      try {
-        resultJson = typeof job.upload_result === "string"
-          ? job.upload_result
-          : JSON.stringify(job.upload_result, null, 2);
-      } catch (e) { resultJson = String(job.upload_result); }
+    var art = null;
+    for (var i = 0; i < artifacts.length; i++) {
+      if (artifacts[i].job_id === job.job_id) { art = artifacts[i]; break; }
     }
 
     var html = "" +
@@ -815,12 +815,22 @@
     if (job.error) {
       html += '<div class="section-title">错误信息</div><pre class="code-block">' + esc(job.error) + '</pre>';
     }
-    if (job.upload_result != null) {
-      html += '<div class="section-title">上传结果</div><pre class="code-block">' + esc(resultJson) + '</pre>';
+    if (job.status === "SUCCESS") {
+      if (art) {
+        html += '<div class="section-title">TAR 包</div>' +
+          '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+            '<a class="btn-mini primary" style="text-decoration:none" href="/api/v1/artifacts/' + encodeURIComponent(art.artifact_id) + '/download" data-download="1">下载 ' + esc(art.filename) + '</a>' +
+            '<span class="muted">' + fmtSize(art.size) + ' · 剩余 ' + Number(art.remaining_days || 0) + ' 天</span>' +
+          '</div>';
+      } else {
+        html += '<div class="section-title">TAR 包</div>' +
+          '<div class="muted">该任务的 TAR 包已被清理或已过期</div>';
+      }
     }
     if (job.sha256) {
+      var arcName = art ? art.filename : job.image.replace(/[^A-Za-z0-9._-]/g, "_") + ".tar.gz";
       html += '<div class="section-title">目标机器导入命令</div>' +
-        '<pre class="code-block">gunzip -c ' + esc(job.image.replace(/[^A-Za-z0-9._-]/g, "_")) + '.tar.gz | docker load</pre>';
+        '<pre class="code-block">gunzip -c ' + esc(arcName) + ' | docker load</pre>';
     }
     if (job.status === "FAILED" || job.status === "CANCELLED") {
       html += '<div style="margin-top:18px">' +
@@ -922,7 +932,7 @@
   }
 
   async function deleteJob(id, btn) {
-    if (!window.confirm("确定删除这条任务记录吗？不会影响已上传的镜像和 TAR 包。")) return;
+    if (!window.confirm("确定删除这条任务记录吗？不会影响已生成的 TAR 包。")) return;
     if (btn) btn.disabled = true;
     try {
       var r = await api("/api/v1/jobs/" + encodeURIComponent(id), { method: "DELETE" });
@@ -958,7 +968,7 @@
   }
 
   async function deleteArtifact(id, btn) {
-    if (!window.confirm("确定要删除这个 TAR 包吗？删除后无法恢复，也不影响已上传到目标服务器的镜像。")) return;
+    if (!window.confirm("确定要删除这个 TAR 包吗？删除后无法恢复。")) return;
     btn.disabled = true;
     try {
       var r = await api("/api/v1/artifacts/" + encodeURIComponent(id), { method: "DELETE" });

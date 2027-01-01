@@ -1,20 +1,19 @@
 # Docker Image Transfer
 
-独立的 Docker 镜像搬运服务：从 Docker Hub / GHCR / 私有 Registry 下载镜像，转换为 Docker Archive，gzip 压缩，计算 SHA256，通过 HTTP multipart 上传到目标服务器，并记录任务结果。
+独立的 Docker 镜像搬运服务：从 Docker Hub / GHCR / 私有 Registry 下载镜像，转换为 Docker Archive，gzip 压缩并计算 SHA256，持久保存为 `.tar.gz` 供下载后在目标机器 `docker load`。
 
-服务运行在普通 Docker 容器中，**不需要 Docker Engine、Docker Socket 或 privileged 权限**。
+拉取镜像有两种方式：默认用 Skopeo 直连 Registry（**不需要 Docker Engine / Docker Socket**）；也可开启 `USE_HOST_DOCKER=true` 挂载宿主机 `/var/run/docker.sock`，改用 `docker pull` + `docker save`。
 
 ## 功能特性
 
 - 创建镜像搬运任务（API + Web 控制台），任务状态全程可查询
-- **实时可视化进度**：下载总量估算与已接收字节、压缩进度、SHA256 进度、上传字节进度，统一换算为 0–100% 总进度并在列表、镜像列表、详情弹窗中展示
-- 使用 Skopeo 直接访问 Registry，无需本地 Docker Daemon
+- **实时可视化进度**：下载总量估算与已接收字节、压缩进度、SHA256 进度，统一换算为 0–100% 总进度并在列表、镜像列表、详情弹窗中展示
+- 使用 Skopeo 直接访问 Registry，无需本地 Docker Daemon；可选宿主机 Docker 模式
 - 支持多架构（`--all`）复制；目标归档格式不支持多平台索引时自动降级为单架构
 - Docker Archive → `.tar.gz` 流式压缩（gzip level 1，优先速度）
 - SHA256 校验、文件大小记录
-- HTTP multipart 上传，支持 Bearer Token、`Idempotency-Key` 与指数退避重试
 - **镜像列表**：按镜像名聚合任务数、TAR 包数量、占用空间、下载次数、最近状态与最近使用时间
-- **导出列表（TAR 包）**：生成的 `.tar.gz` 持久化保留，可在控制台直接下载或删除
+- **导出列表（TAR 包）**：生成的 `.tar.gz` 持久化保留，可在控制台直接下载或删除；任务完成即可下载，无需再配置上传接收端
 - **自动清理**：TAR 包保留 30 天后自动清理；不用的镜像（180 天未使用）每半年清理一次
 - SQLite 持久化任务；容器重启后未完成任务自动重新排队
 - 并发限制、磁盘剩余空间检查、镜像大小上限、任务取消、临时文件清理
@@ -47,7 +46,6 @@
 │   ├── captcha.py           # SVG 图形验证码
 │   ├── image_downloader.py  # Skopeo 镜像下载
 │   ├── packager.py          # gzip 压缩
-│   ├── uploader.py          # HTTP multipart 上传（含重试、上传进度）
 │   ├── worker.py            # 持久化任务队列 Worker（各阶段进度汇总）
 │   ├── artifacts.py         # TAR 包存储/清理、未使用镜像清理、后台 janitor
 │   ├── errors.py
@@ -63,7 +61,7 @@
 
 ## 快速开始
 
-配置直接写在 `docker-compose.yml` 的 `environment:` 中（登录账号密码、上传地址与密钥）：
+部署在普通 Docker 容器中即可，登录账号密码等配置写在 `docker-compose.yml` 的 `environment:` 中：
 
 ```bash
 docker compose up -d        # 拉取 GHCR 上 CI 构建的镜像并启动
@@ -109,13 +107,9 @@ docker run -d --name docker-image-transfer \
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `UPLOAD_URL` | 空 | 上传接收端地址，留空时任务会在上传阶段失败 |
-| `UPLOAD_TOKEN` | 空 | 上传鉴权 Bearer Token |
-| `UPLOAD_RETRIES` | `3` | 上传失败重试次数（指数退避） |
-| `DATA_DIR` | `/data` | 数据目录（SQLite 与任务临时文件） |
+| `DATA_DIR` | `/data` | 数据目录（SQLite、任务临时文件、TAR 包归档） |
 | `MAX_CONCURRENT` | `2` | 最大并发任务数 |
 | `DOWNLOAD_TIMEOUT` | `7200` | 单任务下载超时（秒） |
-| `UPLOAD_TIMEOUT` | `7200` | 单任务上传超时（秒） |
 | `USE_HOST_DOCKER` | `false` | `true` 时挂载宿主机 `/var/run/docker.sock`，改用宿主机 Docker 执行 `docker pull` + `docker save`（复用宿主机 `docker login` 凭据；此时多架构配置不生效，只拉取宿主机架构，容器需以 root 运行） |
 | `ALLOWED_REGISTRIES` | `docker.io,ghcr.io,quay.io` | Registry 白名单（逗号分隔） |
 | `REGISTRY_AUTHFILE` | 空 | 私有仓库 Skopeo authfile 路径（只读挂载） |
@@ -145,10 +139,11 @@ docker run -d --name docker-image-transfer \
 
 | 阶段 | 总进度区间 | 进度来源 |
 | --- | --- | --- |
-| `DOWNLOADING` | 0 → 45% | 读取 manifest 各平台 layers + config 大小估算总量，实时统计任务目录中已接收字节（`已接收 / 估算总量`） |
-| `PACKAGING` | 45 → 70% | gzip 流式压缩已读取字节 / tar 总大小 |
-| `CHECKSUM` | 70 → 80% | 已计算 SHA256 字节 / 文件大小 |
-| `UPLOADING` | 80 → 100% | httpx 分块读取文件时统计已发送字节 / 文件大小 |
+| `DOWNLOADING` | 0 → 55% | 读取 manifest 各平台 layers + config 大小估算总量，实时统计任务目录中已接收字节（`已接收 / 估算总量`） |
+| `PACKAGING` | 55 → 80% | gzip 流式压缩已读取字节 / tar 总大小 |
+| `CHECKSUM` | 80 → 100% | 已计算 SHA256 字节 / 文件大小 |
+
+完成后任务状态变为 `SUCCESS`（100%），TAR 包出现在「导出列表」，可在任务列表、详情弹窗或导出列表中直接下载。
 
 - 下载阶段若无法估算总量（如降级单架构），进度条显示不确定动画并展示已接收字节数
 - 控制台任务列表、镜像列表的最近任务、任务详情弹窗均展示进度条与百分比
@@ -159,7 +154,7 @@ docker run -d --name docker-image-transfer \
 - **导出列表（TAR 包）**：任务完成压缩与 SHA256 后，`.tar.gz` 会从临时目录移动到 `/data/artifacts/<job_id>/` 持久保存，并登记到导出列表。
   - 控制台可直接「下载」（`GET /api/v1/artifacts/{artifact_id}/download`，记录下载次数与最近下载时间）或「删除」
   - 文件名格式：`<镜像名>_<任务短ID>.tar.gz`
-  - 即使上传失败，只要打包完成，TAR 包仍会保留，可手动下载后在目标机器 `gunzip -c ... | docker load`
+  - 下载后直接在目标机器 `gunzip -c <文件名> | docker load` 导入
   - **保存 30 天后自动清理**：后台 janitor 默认每 60 分钟检查一次，删除到期文件及记录（`ARTIFACT_RETENTION_DAYS=30`）
 - **镜像列表**：按镜像名聚合，展示最近状态/进度、任务数、TAR 包数量、占用空间、下载次数、最近使用时间。
   - 每次创建任务、下载 TAR 包都会刷新 `last_used_at`
@@ -252,7 +247,7 @@ curl -b cookie.txt -X POST "http://服务器IP:8000/api/v1/artifacts/cleanup"
 curl -b cookie.txt -X POST "http://服务器IP:8000/api/v1/images/cleanup"
 ```
 
-任务状态：`PENDING → DOWNLOADING → PACKAGING → CHECKSUM → UPLOADING → SUCCESS`，失败进入 `FAILED`，手动取消进入 `CANCELLED`。任务响应字段包含 `percent`（0–100）与 `progress`（含阶段百分比的中文进度描述）。
+任务状态：`PENDING → DOWNLOADING → PACKAGING → CHECKSUM → SUCCESS`，失败进入 `FAILED`，手动取消进入 `CANCELLED`。任务响应字段包含 `percent`（0–100）与 `progress`（含阶段百分比的中文进度描述）。
 
 ### 4. 目标机器导入
 
@@ -261,26 +256,6 @@ gunzip -c image.tar.gz | docker load
 # 或
 gzip -dc image.tar.gz | docker load
 ```
-
-## 上传接收端约定
-
-1. 接收 `POST multipart/form-data`
-2. 文件字段名 `file`；普通字段 `job_id`、`image`；请求头 `Idempotency-Key: <job_id>`
-3. 支持 `Authorization: Bearer <UPLOAD_TOKEN>`
-4. 允许大文件上传，并配置合理的请求体大小与超时
-5. 上传后返回文件 ID、文件大小、SHA256，例如：
-
-```json
-{
-  "success": true,
-  "file_id": "file-123456",
-  "filename": "image.tar.gz",
-  "size": 123456789,
-  "sha256": "实际SHA256值"
-}
-```
-
-6. 服务端先写临时文件，校验成功后再原子移动到正式目录
 
 ## 注意事项
 
@@ -297,12 +272,12 @@ gzip -dc image.tar.gz | docker load
 若通过 Nginx/Traefik 暴露服务：
 
 - 设置 `TRUST_PROXY_HEADERS=true`，否则 IP 锁定会作用于代理 IP（所有用户一起被锁）
-- 代理需允许大请求体（`client_max_body_size`），并延长上传超时
+- 代理需允许大请求体（`client_max_body_size`），并延长响应超时（TAR 包下载可能较慢）
 - 启用 HTTPS 并设置 `COOKIE_SECURE=true`
 
 ### 安全
 
-- 不要把调用方指定的任意 Registry 或上传 URL 暴露给不受信用户，保持 Registry 白名单与固定 `UPLOAD_URL`
+- 不要把调用方指定的任意 Registry 暴露给不受信用户，保持 Registry 白名单
 - 私有仓库使用只读凭据，通过 authfile 挂载，不要写进镜像地址或日志
 - 修改默认密码与 `SESSION_SECRET`；控制板接口已做登录保护，`/docs` 如需隐藏可在反代层屏蔽
 - 建议仅在受信网络或 VPN 内暴露服务
