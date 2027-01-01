@@ -232,6 +232,69 @@ def list_pending_jobs(limit: int = 10) -> list[dict]:
     return [_row_to_job(row) for row in rows]
 
 
+def delete_job(job_id: str) -> bool:
+    """删除任务记录（不删除 TAR 包），并同步镜像列表的聚合信息。"""
+    with connect() as db:
+        row = db.execute(
+            "SELECT image FROM jobs WHERE job_id=?", (job_id,)
+        ).fetchone()
+        if not row:
+            return False
+        db.execute("DELETE FROM jobs WHERE job_id=?", (job_id,))
+        db.execute(
+            "UPDATE images SET job_count = MAX(job_count - 1, 0) WHERE image=?",
+            (row["image"],),
+        )
+        db.execute(
+            """
+            UPDATE images SET
+                last_job_id = (SELECT job_id FROM jobs
+                    WHERE image = images.image ORDER BY created_at DESC LIMIT 1),
+                last_status = (SELECT status FROM jobs
+                    WHERE image = images.image ORDER BY created_at DESC LIMIT 1)
+            WHERE image=? AND last_job_id IS NOT NULL
+              AND last_job_id NOT IN (SELECT job_id FROM jobs)
+            """,
+            (row["image"],),
+        )
+        return True
+
+
+def delete_jobs_by_status(statuses: tuple[str, ...]) -> int:
+    """按状态批量删除任务记录（不删除 TAR 包与镜像记录），返回删除条数。"""
+    if not statuses:
+        return 0
+    placeholders = ",".join("?" for _ in statuses)
+    with connect() as db:
+        rows = db.execute(
+            f"SELECT image, COUNT(*) AS cnt FROM jobs "
+            f"WHERE status IN ({placeholders}) GROUP BY image",
+            statuses,
+        ).fetchall()
+        cur = db.execute(
+            f"DELETE FROM jobs WHERE status IN ({placeholders})", statuses
+        )
+        deleted = cur.rowcount
+        for row in rows:
+            db.execute(
+                "UPDATE images SET job_count = MAX(job_count - ?, 0) WHERE image=?",
+                (row["cnt"], row["image"]),
+            )
+            db.execute(
+                """
+                UPDATE images SET
+                    last_job_id = (SELECT job_id FROM jobs
+                        WHERE image = images.image ORDER BY created_at DESC LIMIT 1),
+                    last_status = (SELECT status FROM jobs
+                        WHERE image = images.image ORDER BY created_at DESC LIMIT 1)
+                WHERE image=? AND last_job_id IS NOT NULL
+                  AND last_job_id NOT IN (SELECT job_id FROM jobs)
+                """,
+                (row["image"],),
+            )
+        return deleted
+
+
 def reset_interrupted_jobs() -> int:
     """服务重启后，把中断的运行中任务重新排回队列。"""
     placeholders = ",".join("?" for _ in ACTIVE_STATUSES)

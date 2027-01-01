@@ -301,6 +301,23 @@ async def cancel_task(job_id: str, user: str = Depends(require_user)):
     return job
 
 
+@app.post("/api/v1/jobs/cleanup-failed")
+async def cleanup_failed_tasks(user: str = Depends(require_user)):
+    deleted = db.delete_jobs_by_status(("FAILED", "CANCELLED"))
+    return {"deleted": deleted}
+
+
+@app.delete("/api/v1/jobs/{job_id}")
+async def delete_task(job_id: str, user: str = Depends(require_user)):
+    job = get_job(job_id)
+    if not job:
+        api_error(404, "NOT_FOUND", "任务不存在")
+    if job["status"] not in ("SUCCESS", "FAILED", "CANCELLED"):
+        api_error(409, "NOT_DELETABLE", "任务执行中，无法删除记录")
+    db.delete_job(job_id)
+    return {"deleted": 1, "job_id": job_id}
+
+
 @app.post("/api/v1/jobs/{job_id}/retry")
 async def retry_task(job_id: str, user: str = Depends(require_user)):
     job = get_job(job_id)

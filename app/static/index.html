@@ -415,6 +415,12 @@
 
     <!-- 任务列表 -->
     <div class="pane active" id="pane-jobs">
+      <div class="pane-head">
+        <span>删除任务记录不会删除已生成的 TAR 包；失败或已取消的任务可点「重试」重新搬运。</span>
+        <div class="pane-actions">
+          <button class="btn-ghost" id="cleanupFailedBtn" type="button">清空失败记录</button>
+        </div>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -630,7 +636,8 @@
       (active
         ? '<button class="btn-mini danger" type="button" data-action="cancel" data-id="' + esc(job.job_id) + '">取消</button>'
         : ((job.status === "FAILED" || job.status === "CANCELLED")
-          ? '<button class="btn-mini primary" type="button" data-action="retry" data-id="' + esc(job.job_id) + '">重试</button>'
+          ? '<button class="btn-mini primary" type="button" data-action="retry" data-id="' + esc(job.job_id) + '">重试</button>' +
+            '<button class="btn-mini danger" type="button" data-action="delete-job" data-id="' + esc(job.job_id) + '">删除</button>'
           : ''));
 
     return '<tr>' +
@@ -914,6 +921,42 @@
     }
   }
 
+  async function deleteJob(id, btn) {
+    if (!window.confirm("确定删除这条任务记录吗？不会影响已上传的镜像和 TAR 包。")) return;
+    if (btn) btn.disabled = true;
+    try {
+      var r = await api("/api/v1/jobs/" + encodeURIComponent(id), { method: "DELETE" });
+      if (r.ok) {
+        toast("任务记录已删除");
+        await refreshAll();
+      } else {
+        toast(detailMessage(r.data, "删除失败"), true);
+      }
+    } catch (e) {
+      if (!e || e.message !== "unauthorized") toast("请求失败，请检查网络连接", true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function cleanupFailedJobs(btn) {
+    if (!window.confirm("确定清空所有失败和已取消的任务记录吗？不会影响已生成的 TAR 包。")) return;
+    btn.disabled = true;
+    try {
+      var r = await api("/api/v1/jobs/cleanup-failed", { method: "POST" });
+      if (r.ok) {
+        toast("已清空 " + Number(r.data.deleted || 0) + " 条失败记录");
+        await refreshAll();
+      } else {
+        toast(detailMessage(r.data, "清理失败"), true);
+      }
+    } catch (e) {
+      if (!e || e.message !== "unauthorized") toast("请求失败，请检查网络连接", true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   async function deleteArtifact(id, btn) {
     if (!window.confirm("确定要删除这个 TAR 包吗？删除后无法恢复，也不影响已上传到目标服务器的镜像。")) return;
     btn.disabled = true;
@@ -986,6 +1029,7 @@
     if (action === "detail") openDetail(id);
     else if (action === "cancel") cancelJob(id, btn);
     else if (action === "retry") retryJob(id, btn);
+    else if (action === "delete-job") deleteJob(id, btn);
   });
 
   $("modalBody").addEventListener("click", function (evt) {
@@ -1047,6 +1091,7 @@
   $("refreshBtn").addEventListener("click", function () { refreshAll(); toast("已刷新"); });
   $("cleanupImagesBtn").addEventListener("click", function () { cleanupImages(this); });
   $("cleanupArtifactsBtn").addEventListener("click", function () { cleanupArtifacts(this); });
+  $("cleanupFailedBtn").addEventListener("click", function () { cleanupFailedJobs(this); });
   $("modalClose").addEventListener("click", closeDetail);
   $("modalMask").addEventListener("click", function (evt) {
     if (evt.target === $("modalMask")) closeDetail();

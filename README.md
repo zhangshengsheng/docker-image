@@ -229,6 +229,12 @@ curl -b cookie.txt -X POST "http://服务器IP:8000/api/v1/jobs/任务UUID/cance
 # 重试失败/已取消的任务（以相同镜像新建一个任务）
 curl -b cookie.txt -X POST "http://服务器IP:8000/api/v1/jobs/任务UUID/retry"
 
+# 删除单条任务记录（仅已结束任务，不影响 TAR 包）
+curl -b cookie.txt -X DELETE "http://服务器IP:8000/api/v1/jobs/任务UUID"
+
+# 批量清空失败/已取消的任务记录
+curl -b cookie.txt -X POST "http://服务器IP:8000/api/v1/jobs/cleanup-failed"
+
 # 镜像列表（聚合）
 curl -b cookie.txt "http://服务器IP:8000/api/v1/images"
 
