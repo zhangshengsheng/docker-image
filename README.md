@@ -226,6 +226,9 @@ curl -b cookie.txt "http://服务器IP:8000/api/v1/jobs?limit=100"
 # 取消任务
 curl -b cookie.txt -X POST "http://服务器IP:8000/api/v1/jobs/任务UUID/cancel"
 
+# 重试失败/已取消的任务（以相同镜像新建一个任务）
+curl -b cookie.txt -X POST "http://服务器IP:8000/api/v1/jobs/任务UUID/retry"
+
 # 镜像列表（聚合）
 curl -b cookie.txt "http://服务器IP:8000/api/v1/images"
 
